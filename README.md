@@ -10,9 +10,9 @@ The DevOps development plan, database migration, test strategy and acceptance cr
 
 P1 is complete: [baseline evidence, user decisions and target data model (Hungarian)](docs/p1-kiindulas-es-dontesek.md).
 
-P2 implements the PostgreSQL data model, Alembic migrations, hash-locked dependencies and persistent-volume Compose configuration. Native PostgreSQL verification passed **23 tests**, including all 13 inherited/baseline tests. **No containers were run**; container image, volume and replacement verification remain pending. See [P2 commands, evidence and limitations (Hungarian)](docs/p2-adatbazis-es-ellenorzes.md).
+P2 implements the PostgreSQL data model, Alembic migrations, hash-locked dependencies and persistent-volume Compose configuration. Its recorded native verification passed **23 tests**. For P3, successful P2 container execution is **assumed at the user's request**, not newly measured. See [the historical P2 evidence (Hungarian)](docs/p2-adatbazis-es-ellenorzes.md).
 
-Web registration, database-backed web routes and session migration remain P3 work; API hardening and ICS changes remain P4 work. The existing web application still uses its inherited filesystem sessions.
+P3 implements web registration/login/logout, signed cookie sessions, CSRF, database-backed authentication throttling and per-user PostgreSQL watchlists. Search and movie pages read persisted screenings; export uses in-memory ICS rather than shared files. **55 offline tests passed; 16 PostgreSQL tests were skipped.** No Docker command, container or database server was started during P3. See [P3 behavior, user flows and deferred acceptance checks (Hungarian)](docs/p3-hitelesites-es-watchlist.md). Full API hardening and refresh/error behavior remain P4 work.
 
 ## Initialization
 
@@ -25,23 +25,38 @@ For local development, run these commands from the cloned repository in PowerShe
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --require-hashes -r .\requirements-dev.txt
-.\.venv\Scripts\python.exe .\app.py
+# Set DATABASE_URL and a stable, generated SECRET_KEY in the process environment first.
+# DATABASE_URL must use postgresql+psycopg and point to your development database.
+$env:SESSION_COOKIE_SECURE = "false"  # loopback HTTP only; default is true
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic check
+.\.venv\Scripts\python.exe -m flask --app app:create_app run
 ```
 
-PyCharm is not required. This starts the inherited development server, not a production WSGI deployment, and does not automatically migrate or use PostgreSQL. Normal browsing still depends on the live Cinema City API. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
+PyCharm is not required. This starts the Flask development server, not a production WSGI deployment. PostgreSQL and `SECRET_KEY` are mandatory; the application does not automatically load `.env`, create a database or migrate the schema. Normal browsing depends on the live Cinema City API when the 15-minute database cache expires. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
+
+`scripts\Initialize-LocalEnvironment.ps1` creates an ignored `.env` with separate generated database/session secrets and a local HTTP cookie flag, without overwriting an existing file. A P2-era `.env` needs a newly generated stable `SECRET_KEY`. Set these values in the process environment without printing them; use `SESSION_COOKIE_SECURE=true` behind HTTPS.
+
+Register at **http://127.0.0.1:5000/auth/register**; successful registration signs you in automatically. Alternatively, create an account with an interactive, hidden password prompt:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app app:create_app create-user
+```
+
+**Migration notice:** legacy filesystem-session watchlists are not imported. Export them from the old application before switching if needed; ICS re-import is not implemented. No legacy session files are read or deleted.
 
 After starting the application, the website will be available at **http://127.0.0.1:5000**.
 
 ## Checks without containers
 
 ```powershell
+$env:TEST_DATABASE_URL = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
-.\.venv\Scripts\python.exe -m tox run -e py312 -- -q -p no:cacheprovider
 ```
 
-Without `TEST_DATABASE_URL`, the eight real PostgreSQL tests are explicitly skipped: **15 passed, 8 skipped** is not full database verification. P1's 13 tests deliberately capture some existing errors; they must change with the corresponding P3/P4 fixes.
+Without `TEST_DATABASE_URL`, the 16 real PostgreSQL tests are explicitly skipped: **55 passed, 16 skipped** is not full database verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3 intentionally changes session, authentication and HTTP behavior.
 
-With local PostgreSQL 18.2 binaries installed, run the complete P2 check:
+The historical P2 local checker below **starts and restarts its own PostgreSQL server**. Do not run it while service startup is prohibited:
 
 ```powershell
 .\scripts\Test-P2Local.ps1
@@ -49,7 +64,13 @@ With local PostgreSQL 18.2 binaries installed, run the complete P2 check:
 .\scripts\Test-P2Local.ps1 -PostgresBin "C:\path\to\PostgreSQL\18\bin" -Port 55432
 ```
 
-The script creates its own temporary, password-protected, loopback-only PostgreSQL cluster. It migrates the schema, runs **23 tests**, compares stored data after reconnect and database restart, then stops and removes only its own cluster. It does not use or stop an existing PostgreSQL service.
+The script creates its own temporary, password-protected, loopback-only PostgreSQL cluster. It migrates the current schema, runs the current tests, compares stored data after reconnect and database restart, then stops and removes only its own cluster. It does not use or stop an existing PostgreSQL service. It was not run during P3.
+
+When service-based checking is permitted, set a separate disposable `TEST_DATABASE_URL` and run the 16 P2/P3 acceptance tests against an already available PostgreSQL:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests\test_database.py tests\test_web_database.py -q -p no:cacheprovider
+```
 
 For an existing disposable development database, set `DATABASE_URL` to a `postgresql+psycopg` URL and run:
 
@@ -83,11 +104,11 @@ These events can be filtered using the **filtered search** provided on top of th
 
 Some filters can be left out, only the given filters are applied.
 
-The events can also be added to a ***watchlist***, by clicking on the star icon next to them.
+After signing in, events can be added to your private ***watchlist*** using the star button next to them. Duplicate additions do not create duplicate entries.
 
 ### Watchlist page
 
-Lists the events which were added to the watchlist.
+Lists only the signed-in user's database-backed watchlist. Signing in from another browser restores access to the same saved list; session expiry does not delete it.
 
 The watchlist can be reset by clicking on the *Reset* button.
 

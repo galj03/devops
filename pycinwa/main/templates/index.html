@@ -3,7 +3,7 @@
 
 {% block content %}
     <div class="centered">
-        <form action="/main" method="GET">
+        <form action="{{ url_for('main.load_main') }}" method="GET">
             <fieldset>
                 <legend>Filtered search</legend>
 
@@ -81,16 +81,26 @@
                             <a href="{{ movie_event.booking_link }}">Booking link</a>
                         </td>
                         <td headers="add_to_fav">
-                            {% if movie_event.id in watchlist_ids %}
-                                <a href="{{ url_for('main.remove_from_watchlist', event_id=movie_event.id) }}">
+                            {% if not g.user %}
+                                <a href="{{ url_for('auth.login', next=request.full_path) }}">Sign in to save</a>
+                            {% elif movie_event.id in watchlist_ids %}
+                                <form action="{{ url_for('main.remove_from_watchlist', event_id=movie_event.id) }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                                    <button type="submit" aria-label="Remove from watchlist">
                                     <img src="{{ url_for('main.static', filename='images/favorite-icon-added.png') }}"
                                          alt="on_watchlist">
-                                </a>
+                                    </button>
+                                </form>
                             {% else %}
-                                <a href="{{ url_for('main.add_to_watchlist', event_id=movie_event.id) }}">
+                                <form action="{{ url_for('main.add_to_watchlist', event_id=movie_event.id) }}" method="post">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                                    <button type="submit" aria-label="Add to watchlist">
                                     <img src="{{ url_for('main.static', filename='images/favorite-icon-not-added.png') }}"
                                          alt="not_on_watchlist">
-                                </a>
+                                    </button>
+                                </form>
                             {% endif %}
                         </td>
                     </tr>

@@ -2,6 +2,8 @@
 
 ## 1. Státusz és hatókör
 
+**P3-kiegészítés:** a felhasználó a következő fázishoz kérte a P2 valós Docker-futásának sikeres feltételezését. Az alábbi történeti mérési eredmények változatlanok; új Docker-mérés nem történt. A jelenlegi sémaverzió már `0002`; a webes átállás és későbbre halasztott P3-ellenőrzés a [P3-jegyzőkönyvben](p3-hitelesites-es-watchlist.md) szerepel.
+
 **Megvalósítva és natívan ellenőrizve: 2026. november 6.** A [P1 céladatmodellje](p1-kiindulas-es-dontesek.md#7-p2-ben-megvalósítandó-céladatmodell) alapján elkészült a PostgreSQL-adatbázisréteg, az első verziózott migráció, a tartós volume-os Compose-konfiguráció és a reprodukálható ellenőrzések.
 
 A felhasználó kérése: „Állítsd le a dockeres futást, csinálj mindent konténer futtatás nélkül”. **Egyetlen konténer sem indult.** A Compose ellenőrzése kizárólag konfigurációfeldolgozás volt, nem image-build vagy futás. A Docker Desktopot és más projektek szolgáltatásait nem állítottuk le.

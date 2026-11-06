@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}Cinema City Watcher | {{ 'Register' if registering else 'Sign in' }}{% endblock %}
+{% block content %}
+<div class="centered">
+    <form method="post">
+        <fieldset>
+            <legend>{{ 'Register' if registering else 'Sign in' }}</legend>
+            {% if message %}<p role="alert">{{ message }}</p>{% endif %}
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if not registering %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+            <label for="username">Username:</label>
+            <input id="username" name="username" value="{{ username }}" minlength="3" maxlength="64"
+                   pattern="[A-Za-z0-9_.\-]{3,64}" autocomplete="username" required>
+            <br>
+            <label for="password">Password:</label>
+            <input type="password" id="password" name="password" minlength="12" maxlength="128"
+                   autocomplete="{{ 'new-password' if registering else 'current-password' }}" required>
+            {% if registering %}
+                <br>
+                <label for="confirmation">Repeat password:</label>
+                <input type="password" id="confirmation" name="confirmation" minlength="12" maxlength="128"
+                       autocomplete="new-password" required>
+            {% endif %}
+            <br>
+            <input type="submit" value="{{ 'Register' if registering else 'Sign in' }}">
+        </fieldset>
+    </form>
+</div>
+{% endblock %}

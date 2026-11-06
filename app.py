@@ -1,82 +1,93 @@
 import os
-import uuid
+from datetime import timedelta
 
-from flask import Flask, redirect, url_for, session
-from flask_session import Session
+import click
+from flask import Flask, current_app, redirect, render_template, url_for
+from flask.cli import with_appcontext
+from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import HTTPException
+
+from pycinwa.auth import auth, initialize_auth, register_user, validate_registration
+from pycinwa.database import create_database_engine
 from pycinwa.error.route import error
 from pycinwa.main.route import main
-from pycinwa.watchlist.route import watchlist
 from pycinwa.movies.route import movies
-
-app = Flask(__name__)
-
-app.config['SECRET_KEY'] = uuid.uuid4().hex
-
-# register blueprints
-app.register_blueprint(main)
-app.register_blueprint(error)
-app.register_blueprint(watchlist)
-app.register_blueprint(movies)
-
-# code source: https://www.codeunderscored.com/upload-download-files-flask/
-# Creating the upload folder
-upload_folder = os.getcwd() + "/uploads/"
-if not os.path.exists(upload_folder):
-    os.mkdir(upload_folder)
-
-app.config['UPLOAD_FOLDER'] = upload_folder
-
-# Set's the session config
-app.config["SESSION_PERMANENT"] = False
-app.config["SESSION_TYPE"] = "filesystem"
-Session(app)
+from pycinwa.watchlist.route import watchlist
 
 
-@app.route('/')
-def index():
-    """ Redirects to the main page.
-
-        :return: Redirects to the main page.
-        """
-    session['UPLOAD_FOLDER'] = upload_folder
-    if session.get('watchlist') is None or session.get('watchlist') == '':
-        session['watchlist'] = list()
-    return redirect(url_for('main.load_main'))
-
-
-@app.route('/event-planner')
-def watchlist():
-    """ Redirects to the watchlist page.
-
-            :return: Redirects to the watchlist page.
-        """
-    session['UPLOAD_FOLDER'] = upload_folder
-    return redirect(url_for('watchlist.load_watchlist'))
+@click.command("create-user")
+@click.option("--username", prompt=True)
+@click.password_option(confirmation_prompt=True)
+@with_appcontext
+def create_user(username: str, password: str) -> None:
+    message = validate_registration(username, password, password)
+    if message:
+        raise click.ClickException(message)
+    try:
+        register_user(username, password)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except SQLAlchemyError as exc:
+        current_app.logger.error("Account creation failed (%s).", type(exc).__name__)
+        raise click.ClickException("Database operation failed.") from exc
+    click.echo("Account created.")
 
 
-@app.route('/show-movies')
-def movies():
-    """ Redirects to the movies page.
+def create_app(config: dict | None = None) -> Flask:
+    app = Flask(__name__)
+    app.config.from_mapping(
+        SECRET_KEY=os.environ.get("SECRET_KEY"),
+        DATABASE_URL=os.environ.get("DATABASE_URL"),
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE", "true").lower() == "true",
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+        SESSION_REFRESH_EACH_REQUEST=False,
+        MAX_CONTENT_LENGTH=16 * 1024,
+    )
+    if config is not None:
+        app.config.update(config)
+    key = app.config["SECRET_KEY"]
+    if not isinstance(key, str) or len(key) < 32:
+        raise ValueError("SECRET_KEY must be a stable environment secret of at least 32 characters.")
+    app.extensions["database"] = create_database_engine(app.config["DATABASE_URL"])
+    for blueprint in (auth, main, error, watchlist, movies):
+        app.register_blueprint(blueprint)
+    initialize_auth(app)
+    app.cli.add_command(create_user)
 
-            :return: Redirects to the movies page.
-        """
-    session['UPLOAD_FOLDER'] = upload_folder
-    return redirect(url_for('movies.load_movies'))
+    @app.get("/")
+    def index():
+        return redirect(url_for("main.load_main"))
+
+    @app.get("/event-planner")
+    def event_planner():
+        return redirect(url_for("watchlist.load_watchlist"))
+
+    @app.get("/show-movies")
+    def show_movies():
+        return redirect(url_for("movies.load_movies"))
+
+    @app.errorhandler(HTTPException)
+    def http_error(exc):
+        response = exc.get_response()
+        response.data = render_template(
+            "error.html", error_name=f"HTTP {exc.code} - {exc.name}",
+            error_description=exc.description,
+        )
+        response.content_type = "text/html; charset=utf-8"
+        return response
+
+    @app.errorhandler(SQLAlchemyError)
+    def database_error(exc):
+        app.logger.error("Database request failed (%s).", type(exc).__name__)
+        return render_template(
+            "error.html", error_name="Database unavailable",
+            error_description="The database operation failed. Your saved list has not been replaced.",
+        ), 503
+
+    return app
 
 
-@app.errorhandler(404)
-def page_not_found(e):
-    return redirect(url_for('error.load_error',
-                            name="HTTP 404 - Not Found",
-                            description="Web URL not found."))
-
-
-@app.errorhandler(500)
-def internal_server_error(e):
-    return redirect(url_for('error.load_error',
-                            name="HTTP 500 - Internal Server Error",
-                            description="Something went wrong."))
-
-
-if __name__ == '__main__':
-    app.run()
+if __name__ == "__main__":
+    create_app().run()

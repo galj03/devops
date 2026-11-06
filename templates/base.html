@@ -26,6 +26,18 @@
             <li><a href="/">Main page</a></li>
             <li><a href="/event-planner">Event planner</a></li>
             <li><a href="/show-movies">Movies</a></li>
+            {% if g.user %}
+                <li>Signed in as {{ g.user.username }}</li>
+                <li>
+                    <form action="{{ url_for('auth.logout') }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit">Sign out</button>
+                    </form>
+                </li>
+            {% else %}
+                <li><a href="{{ url_for('auth.login') }}">Sign in</a></li>
+                <li><a href="{{ url_for('auth.register') }}">Register</a></li>
+            {% endif %}
         </ul>
     </nav>
 </header>

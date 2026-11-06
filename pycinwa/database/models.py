@@ -65,6 +65,18 @@ class User(Base):
     )
 
 
+class AuthRateLimit(Base):
+    __tablename__ = "auth_rate_limits"
+    __table_args__ = (
+        CheckConstraint("attempts > 0", name="positive_attempts"),
+        Index("ix_auth_rate_limits_window_started_at", "window_started_at"),
+    )
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_started_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    attempts: Mapped[int] = mapped_column(Integer)
+
+
 class Cinema(Base):
     __tablename__ = "cinemas"
     __table_args__ = (

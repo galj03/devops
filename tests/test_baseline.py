@@ -1,174 +1,118 @@
-import importlib
-import os
-import sys
-import tempfile
-import unittest
-from datetime import datetime
+"""P3 route contracts with mocked database I/O; not PostgreSQL evidence."""
+
+from datetime import datetime, timezone
 from unittest.mock import patch
 
-from flask_session import Session
+import pytest
 from icalendar import Calendar
 from requests.exceptions import Timeout
 
-from pycin.pycin import Query
-from pycinwa.models.models import Cinema, Event, Movie
+from pycinwa.database.catalog import as_event
 
 
-class TestBaseline(unittest.TestCase):
-    """Characterize the inherited application, not the target contract."""
+def test_search_filters_and_movie_page(web):
+    app, client, store = web
+    event = as_event(store.screenings[1])
+    with patch("pycinwa.main.route.get_screenings", return_value=[event]):
+        response = client.get("/main/?date=2026-11-07&title=baseline&max_length=90&cinemas=1126")
+        assert response.status_code == 200
+        assert b"Baseline Movie" in response.data
+        assert b"Sign in to save" in response.data
+        assert b"Baseline Movie" not in client.get("/main/?title=absent").data
+    with patch("pycinwa.movies.controller.get_screenings", return_value=[event, event]):
+        response = client.get("/movies/")
+        assert response.status_code == 200
+        assert response.data.count(b"Baseline Movie") == 1
+    with client.session_transaction() as state:
+        assert set(state) <= {"csrf_token"}
 
-    @classmethod
-    def setUpClass(cls):
-        cls.storage = tempfile.TemporaryDirectory()
-        cls.previously_imported = "app" in sys.modules
-        previous_directory = os.getcwd()
-        try:
-            os.chdir(cls.storage.name)
-            cls.app = importlib.import_module("app").app
-        finally:
-            os.chdir(previous_directory)
-        cls.previous_testing = cls.app.config["TESTING"]
-        cls.previous_upload_folder = cls.app.config["UPLOAD_FOLDER"]
-        cls.previous_session_interface = cls.app.session_interface
-        cls.previous_session_file_dir = cls.app.config.get("SESSION_FILE_DIR")
-        cls.app.config["TESTING"] = True
-        cls.app.config["UPLOAD_FOLDER"] = cls.storage.name
-        cls.app.config["SESSION_FILE_DIR"] = os.path.join(cls.storage.name,
-                                                       "sessions")
-        Session(cls.app)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.app.config["TESTING"] = cls.previous_testing
-        cls.app.config["UPLOAD_FOLDER"] = cls.previous_upload_folder
-        cls.app.session_interface = cls.previous_session_interface
-        if cls.previous_session_file_dir is None:
-            cls.app.config.pop("SESSION_FILE_DIR", None)
-        else:
-            cls.app.config["SESSION_FILE_DIR"] = cls.previous_session_file_dir
-        if not cls.previously_imported:
-            sys.modules.pop("app", None)
-        cls.storage.cleanup()
+def test_watchlist_export_remove_and_reset(web, sign_in, post_form):
+    app, client, store = web
+    sign_in(client)
+    assert post_form(client, "/main/api/add-to-watchlist/1").status_code == 302
+    assert b"Baseline Movie" in client.get("/watchlist/").data
+    for _ in range(2):
+        response = post_form(client, "/watchlist/export")
+        assert response.status_code == 200
+        assert "attachment" in response.headers["Content-Disposition"]
+        events = Calendar.from_ical(response.data).walk("VEVENT")
+        assert len(events) == 1
+        assert str(events[0]["SUMMARY"]) == "Baseline Movie"
+        assert events[0].decoded("DTSTART") == datetime(2026, 11, 7, 17, tzinfo=timezone.utc)
+        assert events[0].decoded("DTEND") == datetime(2026, 11, 7, 18, 30, tzinfo=timezone.utc)
+        assert str(events[0]["UID"]) == "screening-1@pycinwa"
+    assert post_form(client, "/main/api/remove-from-watchlist/1").status_code == 302
+    post_form(client, "/main/api/add-to-watchlist/1")
+    assert post_form(client, "/watchlist/reset").status_code == 302
+    assert Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT") == []
+    with client.session_transaction() as state:
+        assert set(state) == {"user_id", "logged_in_at", "_permanent", "csrf_token"}
 
-    def setUp(self):
-        self.client = self.app.test_client()
-        self.event = Event(
-            "event-1", "https://example.invalid/booking",
-            Movie("movie-1", "Baseline Movie", 90, None, None, ()),
-            datetime(2026, 11, 7, 18, 0),
-            Cinema("cinema-1", "Baseline Cinema"), False, (),
-        )
-        self.assertEqual(self.client.get("/").status_code, 302)
 
-    def search(self):
-        with patch("pycinwa.main.route.fetch_events",
-                   return_value=Query([self.event])):
-            return self.client.get("/main/")
+def test_unknown_screening_preserves_list_and_can_be_corrected(web, sign_in, post_form):
+    app, client, store = web
+    sign_in(client)
+    post_form(client, "/main/api/add-to-watchlist/1")
+    for operation in ("add-to-watchlist", "remove-from-watchlist"):
+        response = post_form(client, "/main/api/" + operation + "/999")
+        assert response.status_code == 404
+        assert b"unchanged" in response.data
+        assert store.items == {(1, 1)}
+    assert post_form(client, "/main/api/remove-from-watchlist/1").status_code == 302
+    assert post_form(client, "/main/api/add-to-watchlist/1").status_code == 302
+    assert store.items == {(1, 1)}
 
-    def test_search_filters_and_movie_page(self):
-        with patch("pycinwa.main.route.fetch_events",
-                   side_effect=lambda dates: Query([self.event])):
-            result = self.client.get(
-                "/main/?date=2026-11-07&title=baseline"
-                "&max_length=90&cinemas=cinema-1"
-            )
-            self.assertEqual(result.status_code, 200)
-            self.assertIn(b"Baseline Movie", result.data)
-            empty = self.client.get("/main/?title=not-present")
-            self.assertEqual(empty.status_code, 200)
-            with self.client.session_transaction() as state:
-                self.assertEqual(state["fetched"], [])
-        with patch("pycin.fetch_events", return_value=Query([self.event])):
-            movies = self.client.get("/movies/")
-            self.assertEqual(movies.status_code, 200)
-            self.assertIn(b"Baseline Movie", movies.data)
 
-    def test_watchlist_export_remove_and_reset(self):
-        self.assertEqual(self.search().status_code, 200)
-        self.assertEqual(self.client.get(
-            "/main/api/add-to-watchlist/event-1").status_code, 302)
-        page = self.client.get("/watchlist/")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn(b"Baseline Movie", page.data)
-        with self.client.post("/watchlist/export") as response:
-            self.assertEqual(response.status_code, 200)
-            events = Calendar.from_ical(response.data).walk("VEVENT")
-            self.assertEqual(len(events), 1)
-            self.assertEqual(str(events[0]["SUMMARY"]), "Baseline Movie")
-            self.assertEqual(events[0].decoded("DTSTART"), self.event.date)
-            self.assertEqual(events[0].decoded("DTEND"),
-                             datetime(2026, 11, 7, 19, 30))
-        self.assertEqual(self.client.get(
-            "/main/api/remove-from-watchlist/event-1").status_code, 302)
-        self.assertEqual(self.client.post("/watchlist/reset").status_code, 302)
-        with self.client.session_transaction() as state:
-            self.assertEqual(state["watchlist"], [])
-        with self.client.post("/watchlist/export") as response:
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(Calendar.from_ical(response.data).walk("VEVENT"), [])
+def test_anonymous_entrypoints_and_get_mutations(web):
+    app, client, store = web
+    for path in ("/watchlist/", "/event-planner"):
+        response = client.get(path, follow_redirects=True)
+        assert response.status_code == 200
+        assert b"Sign in" in response.data
+    for path in ("/watchlist/reset", "/watchlist/export"):
+        assert client.post(path).status_code == 302
+    assert client.post("/main/api/add-to-watchlist/1").status_code == 401
+    assert client.get("/main/api/add-to-watchlist/1").status_code == 405
+    assert client.get("/main/api/remove-from-watchlist/1").status_code == 405
+    assert store.items == set()
 
-    def test_unknown_screening_preserves_list_and_can_be_corrected(self):
-        self.search()
-        self.client.get("/main/api/add-to-watchlist/event-1")
-        for operation in ("add-to-watchlist", "remove-from-watchlist"):
-            result = self.client.get("/main/api/" + operation + "/unknown")
-            self.assertEqual(result.status_code, 302)
-            self.assertIn("/error/", result.location)
-            self.assertEqual(self.client.get(result.location).status_code, 200)
-            with self.client.session_transaction() as state:
-                self.assertEqual([event.id for event in state["watchlist"]],
-                                 ["event-1"])
-        self.client.get("/main/api/remove-from-watchlist/event-1")
-        self.client.get("/main/api/add-to-watchlist/event-1")
-        with self.client.session_transaction() as state:
-            self.assertEqual([event.id for event in state["watchlist"]],
-                             ["event-1"])
 
-    def test_missing_initialization_raises_key_error(self):
-        fresh_client = self.app.test_client()
-        with self.assertRaises(KeyError):
-            fresh_client.get("/main/api/add-to-watchlist/event-1")
-        with patch("pycinwa.main.route.fetch_events",
-                   return_value=Query([self.event])):
-            with self.assertRaises(KeyError):
-                fresh_client.get("/main/")
+@pytest.mark.parametrize("query", ["date=invalid", "max_length=invalid", "max_length=0", "cinemas=unknown"])
+def test_invalid_filters_are_client_errors(web, query):
+    app, client, store = web
+    with patch("pycinwa.main.route.get_screenings") as fetch:
+        assert client.get("/main/?" + query).status_code == 400
+        fetch.assert_not_called()
 
-    def test_invalid_filters_raise_value_error(self):
-        with self.assertRaises(ValueError):
-            self.client.get("/main/?date=invalid")
-        with patch("pycinwa.main.route.fetch_events",
-                   return_value=Query([self.event])):
-            with self.assertRaises(ValueError):
-                self.client.get("/main/?max_length=invalid")
 
-    def test_upstream_timeout_propagates_but_saved_list_is_readable(self):
-        self.search()
-        self.client.get("/main/api/add-to-watchlist/event-1")
-        with patch("pycinwa.main.route.fetch_events",
-                   side_effect=Timeout("controlled baseline timeout")):
-            with self.assertRaises(Timeout):
-                self.client.get("/main/")
-        self.assertEqual(self.client.get("/watchlist/").status_code, 200)
-        with self.client.post("/watchlist/export") as response:
-            self.assertEqual(len(Calendar.from_ical(response.data).walk("VEVENT")),
-                             1)
+def test_upstream_timeout_does_not_affect_saved_list(web, sign_in, post_form):
+    app, client, store = web
+    sign_in(client)
+    post_form(client, "/main/api/add-to-watchlist/1")
+    # API timeout handling itself remains P4; persistence is independent.
+    with patch("pycinwa.main.route.get_screenings", side_effect=Timeout("synthetic timeout")):
+        with pytest.raises(Timeout):
+            client.get("/main/")
+    assert client.get("/watchlist/").status_code == 200
+    assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
 
-    def test_not_found_redirects_to_http_200_error_page(self):
-        response = self.client.get("/not-a-route")
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("/error/", response.location)
-        self.assertEqual(self.client.get(response.location).status_code, 200)
 
-    def test_duplicates_and_export_uid_changes_are_current_behavior(self):
-        self.search()
-        for _ in range(2):
-            self.client.get("/main/api/add-to-watchlist/event-1")
-        with self.client.session_transaction() as state:
-            self.assertEqual(len(state["watchlist"]), 2)
-        identifiers = []
-        for _ in range(2):
-            with self.client.post("/watchlist/export") as response:
-                events = Calendar.from_ical(response.data).walk("VEVENT")
-                self.assertEqual(len(events), 2)
-                identifiers.append(str(events[0]["UID"]))
-        self.assertNotEqual(identifiers[0], identifiers[1])
+def test_not_found_retains_http_status(web):
+    app, client, store = web
+    assert client.get("/not-a-route").status_code == 404
+
+
+def test_duplicate_adds_are_idempotent_and_lists_are_isolated(web, sign_in, post_form):
+    app, client, store = web
+    second = app.test_client()
+    sign_in(client, 1)
+    sign_in(second, 2)
+    for _ in range(2):
+        assert post_form(client, "/main/api/add-to-watchlist/1").status_code == 302
+    assert store.items == {(1, 1)}
+    assert b"Baseline Movie" not in second.get("/watchlist/").data
+    assert post_form(second, "/main/api/remove-from-watchlist/1").status_code == 404
+    post_form(second, "/watchlist/reset")
+    assert store.items == {(1, 1)}
+    assert Calendar.from_ical(post_form(second, "/watchlist/export").data).walk("VEVENT") == []

@@ -1,6 +1,7 @@
 from flask import Blueprint, render_template, redirect, url_for
 
 from pycinwa.watchlist.controller import WatchlistController
+from pycinwa.auth import login_required
 
 watchlist = Blueprint('watchlist', __name__, static_folder='static',
                       template_folder='templates',
@@ -8,6 +9,7 @@ watchlist = Blueprint('watchlist', __name__, static_folder='static',
 
 
 @watchlist.get('/')
+@login_required
 def load_watchlist():
     """
     Loads the watchlist page
@@ -23,6 +25,7 @@ def load_watchlist():
 
 
 @watchlist.post('/reset')
+@login_required
 def reset():
     """
     Resets the watchlist
@@ -35,6 +38,7 @@ def reset():
 
 
 @watchlist.post('/export')
+@login_required
 def export():
     """
     Exports the watchlist to an ics file

@@ -16,6 +16,7 @@
                 <th id="cinema">Cinema</th>
                 <th id="sold_out">Sold out</th>
                 <th id="booking_link">Booking link</th>
+                <th id="remove">Remove</th>
             </tr>
             </thead>
             <tbody>
@@ -44,11 +45,18 @@
                         <td headers="booking_link">
                             <a href="{{ movie_event.booking_link }}">Booking link</a>
                         </td>
+                        <td headers="remove">
+                            <form action="{{ url_for('main.remove_from_watchlist', event_id=movie_event.id) }}" method="post">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ url_for('watchlist.load_watchlist') }}">
+                                <button type="submit">Remove</button>
+                            </form>
+                        </td>
                     </tr>
                 {% endfor %}
             {% else -%}
                 <tr class="placeholder_tr">
-                    <td colspan="7" class="placeholder_str">No movies added to the watchlist so far.
+                    <td colspan="8" class="placeholder_str">No movies added to the watchlist so far.
                         Add the movies to watchlist on the main page.
                     </td>
                 </tr>
@@ -59,9 +67,11 @@
 
     <div class="centered flex">
         <form action="{{ url_for('watchlist.reset') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="submit" value="Reset">
         </form>
         <form action="{{ url_for('watchlist.export') }}" method="post" target="_blank">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="submit" value="Export">
         </form>
     </div>

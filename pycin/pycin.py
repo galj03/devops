@@ -141,10 +141,9 @@ def fetch_cinemas(predicate=lambda cinema: True):
 
 
 @logged
-@lru_cache(maxsize=128)
 def fetch_raw_events(cinema, date):
     """Fetches the event data from the CinemaCity data API.
-    The results are cached with lru_caching.
+    The web application caches successful results in PostgreSQL.
 
     Arguments:
         cinema: a `Cinema` type namedtuple object.

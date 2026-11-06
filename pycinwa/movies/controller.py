@@ -1,12 +1,9 @@
 from datetime import datetime
 
-import pycin
+from pycinwa.database.catalog import BUDAPEST, get_screenings
 
 
-# from pycin import fetch_events
-
-
-def fetch_distinct_movies(date=datetime.today()) -> list:
+def fetch_distinct_movies(date: datetime | None = None) -> list:
     """
     Fetches distinct movies which are on air in Hungarian Cinema City cinemas
 
@@ -18,9 +15,8 @@ def fetch_distinct_movies(date=datetime.today()) -> list:
     -------
     a list of distinct movies
     """
-    events = pycin.fetch_events([date])
-    movies = list()
-    for event in events.select(lambda e: e):
-        if event.movie not in movies:
-            movies.append(event.movie)
-    return movies
+    day = (date or datetime.now(BUDAPEST)).date()
+    movies = {}
+    for event in get_screenings(day):
+        movies[str(event.movie.id)] = event.movie
+    return list(movies.values())

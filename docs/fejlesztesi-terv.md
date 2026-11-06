@@ -8,7 +8,9 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **P1 lezárva 2026. november 6-án:** a felhasználói válaszokat, véglegesített architektúradöntéseket, céladatmodellt és ellenőrzött kiinduló utakat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti.
 
-**P2 megvalósítva és natív PostgreSQL-en ellenőrizve 2026. november 6-án:** [adatbázisréteg, migrációk, rögzített verziók és tesztbizonyíték](p2-adatbazis-es-ellenorzes.md). Felhasználói kérésre konténer nem futott; a Compose-konfiguráció statikus ellenőrzése sikeres, konténeres reprodukciója és volume-/konténercsere-bizonyítéka függőben maradt. P3–P9 továbbra is tervezett munka.
+**P2 megvalósítva és natív PostgreSQL-en ellenőrizve 2026. november 6-án:** [adatbázisréteg, migrációk, rögzített verziók és tesztbizonyíték](p2-adatbazis-es-ellenorzes.md). A történeti jegyzőkönyvben a konténeres ellenőrzés függőben maradt; P3 előfeltételeként a felhasználó kérésére annak sikerét feltételezzük, új futási bizonyíték nélkül.
+
+**P3 megvalósítva 2026. november 6-án:** [hitelesítés, adatbázisos felület és felhasználói watchlist](p3-hitelesites-es-watchlist.md). 55 szolgáltatás nélküli teszt sikeres, 16 valódi PostgreSQL-teszt kihagyva. Nem futott Docker-parancs vagy szolgáltatásindítás; a valódi P3 adatbázis-/konténerelfogadás későbbre halasztva. P4–P9 továbbra is tervezett munka.
 
 Kiinduló források:
 
@@ -73,6 +75,7 @@ Kiválasztott minimális táblák; a kulcsokat, mezőket és tranzakciós invari
 | `screenings` | Belső azonosító; mozin belül egyedi külső vetítésazonosító, film és mozi kapcsolata, időpont, foglalási link, telítettség, aktualitás és frissítési idő. |
 | `watchlist_items` | Felhasználó és vetítés kapcsolata, idegen kulccsal a `users` táblára; a pár egyedi, így ismételt hozzáadás nem duplikál. |
 | `fetch_state` | Mozi–dátum lekérés utolsó sikeres frissítése; üres eredmény is megkülönböztethető a még le nem kért adattól. |
+| `auth_rate_limits` | P3-ban hozzáadott, workerfüggetlen hitelesítési próbálkozáskorlát; kliens-IP helyett HMAC-kulcs, időablak és atomi számláló. |
 
 Feladatok:
 
@@ -303,7 +306,7 @@ A mentés a felhasználói rekordokat és a hozzájuk kötött watchlisteket ál
 |---|---|---|---|
 | P1 | Nincs | Kiinduló funkciók, tesztparancsok és konfigurációk rögzítése; architektúradöntések. | **Kész: 2026-11-06.** [Kiinduló utak, válaszok, céladatmodell és 13 sikeres teszt](p1-kiindulas-es-dontesek.md) visszakereshetők. |
 | P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | **Megvalósítva, natívan ellenőrizve:** tiszta PostgreSQL 18.2 migrálható, új kapcsolattal és újraindítás után visszaolvasható; 23 teszt sikeres. [P2-bizonyíték](p2-adatbazis-es-ellenorzes.md). A Compose futási/volume-/konténercsere-ellenőrzése felhasználói kérésre függőben. |
-| P3 | P2 | Webes regisztráció, felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | F1–F3 és F5 működik, regisztráció után automatikus bejelentkezéssel; nincs sessionben tárolt üzleti adat, és a felhasználói listák izoláltak. |
+| P3 | P2 | Webes regisztráció, felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | **Megvalósítva, offline ellenőrizve:** F1–F3 és F5 route-szerződését mockolt adatbázis-I/O-val teszteltük; nincs sessionben üzleti adat, a listák izoláltak. [P3-bizonyíték és korlátok](p3-hitelesites-es-watchlist.md). A 8 új valódi P3 PostgreSQL-teszt és a konténeres próba függőben. |
 | P4 | P3 | API-hibakezelés, frissítési állapot, időzóna és párhuzamosan biztonságos ICS-export. | API-hiba nem okoz adatvesztést; exportált időpontok és tartalom ellenőrzöttek. |
 | P5 | P4 | A 24 teszteset teljessé tétele, tiszta környezeti reprodukció és CI. | Mindhárom kategória fut, riportol, és a csomagolt alkalmazás felhasználói útját ellenőrzi. |
 | P6 | P5 | Registry, SBOM, titok- és sérülékenységi kapuk. | A kiadható artifact a tesztelt commitra és digestre visszavezethető. |

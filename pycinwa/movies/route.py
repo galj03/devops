@@ -3,6 +3,7 @@ from datetime import timedelta, datetime
 from flask import Blueprint, render_template
 
 from pycinwa.movies.controller import fetch_distinct_movies
+from pycinwa.database.catalog import BUDAPEST
 
 movies = Blueprint('movies', __name__, static_folder='static',
                    template_folder='templates',
@@ -20,5 +21,5 @@ def load_movies():
     movies: the movies which are on air in Hungarian Cinema City cinemas
     """
     distinct_movies = (
-        fetch_distinct_movies(datetime.today() + timedelta(days=1)))
+        fetch_distinct_movies(datetime.now(BUDAPEST) + timedelta(days=1)))
     return render_template("movies.html", movies=distinct_movies)
