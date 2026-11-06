@@ -1,0 +1,12 @@
+# Findings are evaluated without exceptions by scripts.check_p6_release.
+ignorefile: ""
+ignore-unfixed: false
+timeout: 10m
+scan:
+  skip-dirs:
+    - .git
+    - .venv
+    - .tox
+    - .pytest_cache
+    - __pycache__
+    - reports

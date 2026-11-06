@@ -16,7 +16,9 @@ P3 implements web registration/login/logout, signed cookie sessions, CSRF, datab
 
 P4 implements bounded API requests/retries, complete response validation, visible stale-cache fallback, Budapest/DST time validation and independently buffered private ICS exports. **150 offline tests passed; 22 PostgreSQL tests skipped.** Successful real P2/P3 Docker execution is assumed at the user's request, not newly measured. No Docker command, container, server, image build or environment installation was run for P4. See [P4 behavior, evidence and deferred acceptance (Hungarian)](docs/p4-api-frissites-es-export.md).
 
-P5 adds **9 unit + 8 integration + 7 browser/system acceptance cases**, strict JUnit report gates, GitHub Actions, a non-root Gunicorn runtime image and health/version endpoints. Current verification: **172 passed, 37 skipped; 96.28% application statement coverage**. P2/P3/P4 real Docker success is assumed at the user's request, not newly measured. No Docker command, container, browser, database server or image build was run for P5. Container-based CI jobs require an explicit manual opt-in and have not run. See [P5 acceptance mapping, reproduction and deferred evidence (Hungarian)](docs/p5-tesztek-es-ci.md).
+P5 adds **9 unit + 8 integration + 7 browser/system acceptance cases**, strict JUnit report gates, GitHub Actions, a non-root Gunicorn runtime image and health/version endpoints. Historical verification: **172 passed, 37 skipped; 96.28% application statement coverage**. P2/P3/P4 real Docker success is assumed at the user's request, not newly measured. No Docker command, container, browser, database server or image build was run for P5. Container-based CI jobs require an explicit manual opt-in and have not run. See [P5 acceptance mapping, reproduction and deferred evidence (Hungarian)](docs/p5-tesztek-es-ci.md).
+
+P6 implements **manual, default-branch-only GHCR publication**, pinned Trivy dependency/image/secret gates, CycloneDX SBOM and commit → tested image ID → registry digest evidence. All HIGH/CRITICAL vulnerabilities block, including unfixed findings; there are no exceptions. The system tests consume the exact candidate later published, without rebuilding it. Current verification: **225 offline tests passed, 37 skipped; 53 P6 tests with 93.96% release-gate statement coverage**. Previous container checks are assumed successful at the user's request, not newly measured. No Docker command, container, build, Trivy scan or remote CI was run for P6; real scan/SBOM/registry acceptance remains deferred. See [P6 policy, secret handling and deferred release procedure (Hungarian)](docs/p6-artifact-es-biztonsagi-kapuk.md).
 
 ## Initialization
 
@@ -58,10 +60,12 @@ After starting the application, the website will be available at **http://127.0.
 ```powershell
 $env:TEST_DATABASE_URL = ""
 $env:P5_RUN_CONTAINERS = ""
+$env:P6_IMAGE = ""
+$env:P6_APP_VERSION = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-With these explicit offline settings, **172 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
+With these explicit offline settings, **225 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
 
 Run the P5 unit acceptance/report gate without services:
 
@@ -71,7 +75,9 @@ Run the P5 unit acceptance/report gate without services:
 .\.venv\Scripts\python.exe -m flake8 app.py pycin pycinwa tests scripts setup.py
 ```
 
-The [CI workflow](.github/workflows/ci.yaml) runs lint, these nine acceptance cases and offline regressions/coverage on push and pull request. Only a **workflow_dispatch** run with **run_container_checks=true** starts PostgreSQL containers, builds runtime images and installs/runs Chromium. Each acceptance category requires its exact number of unique successful cases; skips, duplicates, missing cases and failures reject the report. CI uploads commit-named JUnit/coverage artifacts. Do not enable the container option while heavy execution is prohibited.
+The [CI workflow](.github/workflows/ci.yaml) runs lint, these nine acceptance cases, offline regressions/coverage and native Trivy source dependency/secret gates on push and pull request. Only a **workflow_dispatch** run with **run_container_checks=true** starts PostgreSQL containers, builds runtime images and installs/runs Chromium. Each acceptance category requires its exact number of unique successful cases; skips, duplicates, missing cases and failures reject the report. CI uploads commit-named JUnit/coverage artifacts. Do not enable the container option while heavy execution is prohibited.
+
+**publish_release=false** is the default. Publication additionally requires **publish_release=true**, container permission, the repository default branch and all source/image/test/SBOM gates. GHCR receives `ghcr.io/<owner>/<repository>:sha-<full commit>`; deployment must use the immutable `@sha256:...` reference from the validated `release.json`, not the tag. SBOM and hashed release evidence are retained in the system workflow artifact for 90 days; archive them before expiry. Raw secret matches are never uploaded. See [the complete P6 release/secret policy](docs/p6-artifact-es-biztonsagi-kapuk.md). No release workflow has been started during this implementation.
 
 The historical P2 local checker below **starts and restarts its own PostgreSQL server**. Do not run it while service startup is prohibited:
 

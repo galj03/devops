@@ -10,6 +10,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_release:
+        description: "Publish the tested image to GHCR (default branch and container checks required)"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,6 +32,16 @@ jobs:
       P5_RUN_CONTAINERS: ""
     steps:
       - uses: actions/checkout@v4
+      - name: Validate release request
+        env:
+          PUBLISH: ${{ inputs.publish_release }}
+          CONTAINERS: ${{ inputs.run_container_checks }}
+          DEFAULT_BRANCH: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$PUBLISH" == "true" && ( "$CONTAINERS" != "true" || "$GITHUB_REF" != "$DEFAULT_BRANCH" ) ]]; then
+            echo "::error::Publishing requires explicit container permission and the default branch."
+            exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12.10"
@@ -55,9 +70,36 @@ jobs:
           path: reports/
           if-no-files-found: error
 
+  source-security:
+    needs: offline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - name: Install checksum-pinned native Trivy (no container)
+        uses: ./.github/actions/setup-trivy
+      - name: Dependency and secret scans
+        run: |
+          mkdir -p reports
+          trivy fs --scanners vuln --format json --output reports/source-vulnerabilities.json .
+          trivy fs --scanners secret --format json --output "$RUNNER_TEMP/source-secrets-raw.json" .
+          python -m scripts.check_p6_release source \
+            reports/source-vulnerabilities.json "$RUNNER_TEMP/source-secrets-raw.json" reports/source-secrets.json
+      - name: Upload safe source evidence (never raw secret matches)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pycinwa-source-security-${{ github.sha }}
+          path: reports/
+          if-no-files-found: error
+          retention-days: 90
+
   integration:
     if: github.event_name == 'workflow_dispatch' && inputs.run_container_checks
-    needs: offline
+    needs: [offline, source-security]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -98,8 +140,13 @@ jobs:
     needs: integration
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     env:
       P5_RUN_CONTAINERS: "1"
+      P6_APP_VERSION: ${{ github.sha }}
+      CANDIDATE_TAG: pycinwa-candidate:${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -107,13 +154,64 @@ jobs:
           python-version: "3.12.10"
       - run: python -m pip install --require-hashes -r requirements-dev.txt -r requirements-browser.txt
       - run: python -m playwright install --with-deps chromium
+      - name: Install checksum-pinned native Trivy
+        uses: ./.github/actions/setup-trivy
+      - name: Build the release candidate once
+        run: |
+          mkdir -p reports
+          docker build --tag "$CANDIDATE_TAG" --build-arg "APP_VERSION=$GITHUB_SHA" .
+          docker image inspect "$CANDIDATE_TAG" > reports/image-inspect.json
+          echo "P6_IMAGE=$(docker image inspect --format '{{.Id}}' "$CANDIDATE_TAG")" >> "$GITHUB_ENV"
+      - name: Inspect the exact candidate and generate its SBOM
+        run: |
+          trivy image --image-src docker --scanners vuln --format json \
+            --output reports/image-vulnerabilities.json "$P6_IMAGE"
+          trivy image --image-src docker --format cyclonedx --output reports/sbom.cdx.json "$P6_IMAGE"
+          python -m scripts.check_p6_release image reports/image-vulnerabilities.json reports/sbom.cdx.json --image "$P6_IMAGE"
       - name: S1-S7 packaged browser acceptance
         run: |
           python -m pytest tests/acceptance/system -q -p no:cacheprovider --junitxml=reports/system.xml
           python -m scripts.check_p5_report system reports/system.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-offline-${{ github.sha }}
+          path: reports/offline
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-integration-${{ github.sha }}
+          path: reports/integration
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-source-security-${{ github.sha }}
+          path: reports/source
+      - name: Validate complete candidate evidence
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python -m scripts.check_p6_release manifest reports --commit "$GITHUB_SHA" \
+            --image "$P6_IMAGE" --run-url "$RUN_URL" --output reports/candidate.json
+      - name: Publish only the tested candidate
+        if: inputs.publish_release
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export DOCKER_CONFIG="$RUNNER_TEMP/p6-docker-auth"
+          trap 'docker logout ghcr.io; rm -f "$DOCKER_CONFIG/config.json"' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag "$P6_IMAGE" "$IMAGE:sha-$GITHUB_SHA"
+          docker push "$IMAGE:sha-$GITHUB_SHA"
+          docker image inspect --format '{{json .RepoDigests}}' "$IMAGE:sha-$GITHUB_SHA" > reports/published-digests.json
+          REF=$(python -c 'import json,sys; print(next(x for x in json.load(open("reports/published-digests.json")) if x.startswith(sys.argv[1]+"@sha256:")))' "$IMAGE")
+          docker buildx imagetools inspect "$REF" --raw > reports/registry-manifest.json
+          python -m scripts.check_p6_release manifest reports --commit "$GITHUB_SHA" \
+            --image "$P6_IMAGE" --run-url "$RUN_URL" --repository "$IMAGE" --output reports/release.json
+          echo "Published tested artifact: \`$REF\`; see release.json and sbom.cdx.json." >> "$GITHUB_STEP_SUMMARY"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: pycinwa-system-${{ github.sha }}
           path: reports/
           if-no-files-found: error
+          retention-days: 90

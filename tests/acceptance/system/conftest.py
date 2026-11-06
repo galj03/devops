@@ -25,14 +25,25 @@ def run_command(arguments, *, env=None, data=None, timeout=180):
 
 
 @pytest.fixture(scope="session")
-def images():
+def images(record_testsuite_property):
     if os.environ.get("P5_RUN_CONTAINERS") != "1":
         pytest.skip("Deferred: P5_RUN_CONTAINERS=1 explicitly permits container/browser execution.")
     tag = "pycinwa-p5-" + uuid4().hex
     versions = {"previous": tag + ":previous", "current": tag + ":current"}
+    candidate = os.environ.get("P6_IMAGE")
+    if candidate:
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", candidate) or not re.fullmatch(
+            r"[0-9a-f]{40}", os.environ.get("P6_APP_VERSION", ""),
+        ):
+            pytest.fail("P6 requires an immutable local image ID and a full commit version.")
+        versions["current"] = candidate
+        record_testsuite_property("p6_image_id", candidate)
+        record_testsuite_property("p6_commit", os.environ["P6_APP_VERSION"])
     built = []
     try:
         for version, image in versions.items():
+            if candidate and version == "current":
+                continue
             run_command([
                 "docker", "build", "--tag", image, "--build-arg", f"APP_VERSION=p5-{version}",
                 "--file", "Dockerfile", ".",
@@ -50,7 +61,8 @@ class Stack:
         self.project = "pycinwa-p5-" + uuid4().hex
         self.env = {
             **os.environ, "POSTGRES_PASSWORD": secrets.token_hex(24),
-            "SECRET_KEY": secrets.token_hex(32), "P5_IMAGE": images["previous"],
+            "SECRET_KEY": secrets.token_hex(32),
+            "P5_IMAGE": images["current"] if os.environ.get("P6_IMAGE") else images["previous"],
             "P5_DB_HOST": "db", "P5_DB_NAME": "pycinwa",
         }
         self.empty_env = empty_env
@@ -70,7 +82,10 @@ class Stack:
     def start_app(self):
         self.compose("up", "--detach", "--wait", "--wait-timeout", "90", "--force-recreate", "app")
         self.url = self.endpoint("app", 8000)
-        assert requests.get(self.url + "/health/ready", timeout=5).status_code == 200
+        response = requests.get(self.url + "/health/ready", timeout=5)
+        assert response.status_code == 200
+        if os.environ.get("P6_IMAGE") and self.env["P5_IMAGE"] == self.images["current"]:
+            assert response.headers["X-App-Version"] == os.environ["P6_APP_VERSION"]
 
     def sql(self, statement):
         return self.compose("exec", "-T", "db", "psql", "-U", "pycinwa", "-d", "pycinwa",

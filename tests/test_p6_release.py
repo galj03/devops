@@ -1,0 +1,309 @@
+import hashlib
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+import yaml
+
+from scripts.check_p6_release import (
+    EVIDENCE, TRIVY_VERSION, check_image, check_source, check_vulnerabilities, main,
+    registry_reference, release_manifest, write_json,
+)
+from tests.acceptance.system import conftest as system_fixtures
+from tests.acceptance.system import test_system as system_cases
+
+COMMIT = "a" * 40
+IMAGE = "sha256:" + "b" * 64
+REPOSITORY = "ghcr.io/galj03/devops"
+RUN_URL = "https://github.com/galj03/devops/actions/runs/123"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def scan(artifact_type="filesystem", findings=None):
+    results = [{
+        "Target": "requirements.txt", "Class": "lang-pkgs",
+        "Packages": [{"Name": "Flask"}, {"Name": "SQLAlchemy"}],
+        "Vulnerabilities": [] if findings is None else findings,
+    }]
+    if artifact_type == "container_image":
+        results.append({"Target": "debian", "Class": "os-pkgs", "Packages": [{"Name": "libc6"}]})
+    return {
+        "SchemaVersion": 2, "ArtifactType": artifact_type, "Trivy": {"Version": TRIVY_VERSION},
+        "Metadata": {"ImageID": IMAGE}, "Results": results,
+    }
+
+
+def acceptance_xml(prefix, count, properties=""):
+    return "<testsuites><testsuite><properties>" + properties + "</properties>" + "".join(
+        f'<testcase name="test_{prefix}{number}_case"/>' for number in range(1, count + 1)
+    ) + "</testsuite></testsuites>"
+
+
+@pytest.fixture
+def evidence(tmp_path):
+    write_json(tmp_path / "source/source-vulnerabilities.json", scan())
+    write_json(tmp_path / "source/source-secrets.json", {"scanner_version": TRIVY_VERSION, "finding_count": 0})
+    write_json(tmp_path / "image-vulnerabilities.json", scan("container_image"))
+    write_json(tmp_path / "image-inspect.json", [{
+        "Id": IMAGE, "Config": {
+            "Labels": {"org.opencontainers.image.revision": COMMIT}, "Env": [f"APP_VERSION={COMMIT}"],
+        },
+    }])
+    write_json(tmp_path / "sbom.cdx.json", {
+        "bomFormat": "CycloneDX", "specVersion": "1.6",
+        "metadata": {"component": {"type": "container", "properties": [
+            {"name": "aquasecurity:trivy:ImageID", "value": IMAGE},
+        ]}},
+        "components": [{"name": "Flask"}, {"name": "sqlalchemy"}],
+    })
+    for relative, prefix, count in (("offline/unit.xml", "u", 9), ("integration/integration.xml", "i", 8), ("system.xml", "s", 7)):
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        properties = f'<property name="p6_image_id" value="{IMAGE}"/><property name="p6_commit" value="{COMMIT}"/>'
+        path.write_text(acceptance_xml(prefix, count, properties if prefix == "s" else ""), encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("severity", ["UNKNOWN", "LOW", "MEDIUM"])
+def test_lower_severities_do_not_block(severity):
+    check_vulnerabilities(scan(findings=[{"Severity": severity}]), "filesystem")
+
+
+@pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
+@pytest.mark.parametrize("fixed_version", ["", "2.0"])
+def test_high_critical_block_even_without_a_fix(severity, fixed_version):
+    with pytest.raises(ValueError, match="even without a fix"):
+        check_vulnerabilities(scan(findings=[{"Severity": severity, "FixedVersion": fixed_version}]), "filesystem")
+
+
+@pytest.mark.parametrize("change", [
+    {"SchemaVersion": 1}, {"Trivy": {}}, {"ArtifactType": "container_image"}, {"Results": []},
+    {"Results": None}, {"Results": [{}]}, {"Results": [{"Packages": "invalid"}]},
+])
+def test_invalid_or_empty_scan_is_not_a_success(change):
+    report = scan()
+    report.update(change)
+    with pytest.raises(ValueError):
+        check_vulnerabilities(report, "filesystem")
+
+
+def test_missing_severity_and_suppressed_findings_fail():
+    for report in (scan(findings=[{}]), scan(findings=[{"Severity": "invalid"}])):
+        with pytest.raises(ValueError, match="severity"):
+            check_vulnerabilities(report, "filesystem")
+    report = scan()
+    report["Results"][0]["ExperimentalModifiedFindings"] = [{"Status": "ignored"}]
+    with pytest.raises(ValueError, match="Suppressed"):
+        check_vulnerabilities(report, "filesystem")
+
+
+@pytest.mark.parametrize("has_secret", [False, True])
+def test_secret_gate_publishes_only_count(tmp_path, has_secret):
+    vulnerabilities, secrets, summary = [tmp_path / name for name in ("vulns.json", "raw.json", "safe.json")]
+    write_json(vulnerabilities, scan())
+    report = scan()
+    report["Results"] = [{"Class": "secret", "Secrets": [{"Severity": "LOW", "Match": "private-synthetic-value", "Code": "never-upload"}]}] if has_secret else []
+    write_json(secrets, report)
+    if has_secret:
+        with pytest.raises(ValueError, match="1 finding"):
+            check_source(vulnerabilities, secrets, summary)
+    else:
+        check_source(vulnerabilities, secrets, summary)
+    assert json.loads(summary.read_text()) == {"scanner_version": TRIVY_VERSION, "finding_count": int(has_secret)}
+    assert "private-synthetic-value" not in summary.read_text() and "never-upload" not in summary.read_text()
+
+
+def test_vulnerability_report_cannot_substitute_for_secret_scan(tmp_path):
+    report = tmp_path / "report.json"
+    write_json(report, scan())
+    with pytest.raises(ValueError, match="different scanner"):
+        check_source(report, report, tmp_path / "summary.json")
+
+
+def test_complete_candidate_is_not_mislabeled_as_published(evidence):
+    result = release_manifest(evidence, COMMIT, IMAGE, RUN_URL)
+    assert result["status"] == "tested-not-published" and result["image_reference"] is None
+    assert result["commit"] == COMMIT and result["image_id"] == IMAGE
+    assert result["acceptance"] == {"unit": 9, "integration": 8, "system": 7}
+    assert result["policy"] == {"blocking_severities": ["CRITICAL", "HIGH"], "ignore_unfixed": False, "exceptions": []}
+    assert set(result["evidence_sha256"]) == set(EVIDENCE)
+    for name in EVIDENCE:
+        assert result["evidence_sha256"][name] == hashlib.sha256((evidence / name).read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("missing", EVIDENCE)
+def test_every_required_evidence_file_is_mandatory(evidence, missing):
+    (evidence / missing).unlink()
+    with pytest.raises((ValueError, OSError)):
+        release_manifest(evidence, COMMIT, IMAGE, RUN_URL)
+
+
+@pytest.mark.parametrize("relative,old,new", [
+    ("image-inspect.json", COMMIT, "c" * 40),
+    ("image-inspect.json", IMAGE, "sha256:" + "c" * 64),
+    ("image-inspect.json", "APP_VERSION=", "WRONG_VERSION="),
+    ("image-vulnerabilities.json", IMAGE, "sha256:" + "c" * 64),
+    ("sbom.cdx.json", IMAGE, "sha256:" + "c" * 64),
+    ("sbom.cdx.json", "Flask", "unknown"),
+    ("sbom.cdx.json", "CycloneDX", "unknown"),
+    ("source/source-secrets.json", '"finding_count": 0', '"finding_count": 1'),
+    ("system.xml", IMAGE, "sha256:" + "c" * 64),
+    ("system.xml", COMMIT, "c" * 40),
+    ("system.xml", "p6_image_id", "missing"),
+    ("system.xml", 'name="test_s7_case"', 'name="test_s6_case"'),
+    ("integration/integration.xml", "/>", "><skipped/></testcase>"),
+])
+def test_wrong_or_unsuccessful_evidence_blocks_release(evidence, relative, old, new):
+    path = evidence / relative
+    path.write_text(path.read_text().replace(old, new), encoding="utf-8")
+    with pytest.raises(ValueError):
+        release_manifest(evidence, COMMIT, IMAGE, RUN_URL)
+
+
+def published_evidence(directory, image=IMAGE):
+    raw = json.dumps({"schemaVersion": 2, "config": {"digest": image}}, separators=(",", ":")).encode()
+    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+    (directory / "registry-manifest.json").write_bytes(raw + b"\n")
+    write_json(directory / "published-digests.json", [REPOSITORY + "@" + digest])
+    return REPOSITORY + "@" + digest
+
+
+def test_published_manifest_binds_registry_digest_to_tested_config(evidence):
+    reference = published_evidence(evidence)
+    result = release_manifest(evidence, COMMIT, IMAGE, RUN_URL, REPOSITORY)
+    assert result["status"] == "published" and result["image_reference"] == reference
+    assert {"published-digests.json", "registry-manifest.json"}.issubset(result["evidence_sha256"])
+
+
+def test_registry_rejects_rebuilt_or_different_image(evidence):
+    published_evidence(evidence, "sha256:" + "c" * 64)
+    with pytest.raises(ValueError, match="tested image"):
+        registry_reference(evidence, REPOSITORY, IMAGE)
+
+
+def test_registry_rejects_wrong_repository_duplicate_digest_and_tampered_bytes(evidence):
+    reference = published_evidence(evidence)
+    for references in ([], [reference, reference], [reference.replace(REPOSITORY, "ghcr.io/other/project")]):
+        write_json(evidence / "published-digests.json", references)
+        with pytest.raises(ValueError, match="exactly one"):
+            registry_reference(evidence, REPOSITORY, IMAGE)
+    published_evidence(evidence)
+    path = evidence / "registry-manifest.json"
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="bytes"):
+        registry_reference(evidence, REPOSITORY, IMAGE)
+
+
+@pytest.mark.parametrize("commit,image,url", [
+    ("short", IMAGE, RUN_URL), (COMMIT, "mutable:tag", RUN_URL), (COMMIT, IMAGE, "https://example.invalid/run"),
+])
+def test_manifest_requires_exact_commit_image_and_run(evidence, commit, image, url):
+    with pytest.raises(ValueError):
+        release_manifest(evidence, commit, image, url)
+
+
+def test_image_gate_rejects_os_vulnerability(evidence):
+    path = evidence / "image-vulnerabilities.json"
+    report = scan("container_image")
+    report["Results"][1]["Vulnerabilities"] = [{"Severity": "CRITICAL"}]
+    write_json(path, report)
+    with pytest.raises(ValueError, match="CRITICAL"):
+        check_image(path, evidence / "sbom.cdx.json", IMAGE)
+
+
+def test_cli_writes_manifest_and_returns_failure_on_invalid_evidence(evidence, monkeypatch, capsys):
+    output = evidence / "candidate.json"
+    arguments = ["check_p6_release", "manifest", str(evidence), "--commit", COMMIT,
+                 "--image", IMAGE, "--run-url", RUN_URL, "--output", str(output)]
+    monkeypatch.setattr("sys.argv", arguments)
+    main()
+    assert json.loads(output.read_text())["status"] == "tested-not-published"
+    (evidence / "system.xml").write_text("<invalid", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    assert "P6 evidence rejected" in capsys.readouterr().err
+
+
+def test_external_candidate_is_never_rebuilt_or_deleted(monkeypatch):
+    monkeypatch.setenv("P5_RUN_CONTAINERS", "1")
+    monkeypatch.setenv("P6_IMAGE", IMAGE)
+    monkeypatch.setenv("P6_APP_VERSION", COMMIT)
+    command = Mock(return_value=b"")
+    properties = Mock()
+    monkeypatch.setattr(system_fixtures, "run_command", command)
+    generator = system_fixtures.images.__wrapped__(properties)
+    versions = next(generator)
+    assert versions["current"] == IMAGE
+    stack = system_fixtures.Stack(versions, Path("unused.env"))
+    assert stack.env["P5_IMAGE"] == IMAGE
+    with pytest.raises(StopIteration):
+        next(generator)
+    calls = [call.args[0] for call in command.call_args_list]
+    assert len(calls) == 2 and calls[0][:2] == ["docker", "build"] and calls[1][:3] == ["docker", "image", "rm"]
+    assert all(IMAGE not in call for call in calls)
+    properties.assert_any_call("p6_image_id", IMAGE)
+    properties.assert_any_call("p6_commit", COMMIT)
+
+
+def test_invalid_external_candidate_fails_before_any_command(monkeypatch):
+    monkeypatch.setenv("P5_RUN_CONTAINERS", "1")
+    monkeypatch.setenv("P6_IMAGE", "mutable:tag")
+    monkeypatch.setenv("P6_APP_VERSION", COMMIT)
+    command = Mock(side_effect=AssertionError("Must not run commands"))
+    monkeypatch.setattr(system_fixtures, "run_command", command)
+    with pytest.raises(pytest.fail.Exception, match="immutable"):
+        next(system_fixtures.images.__wrapped__(Mock()))
+    command.assert_not_called()
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+def test_rollback_version_expectations_work_in_standalone_and_candidate_modes(monkeypatch, candidate):
+    monkeypatch.setenv("P6_IMAGE", IMAGE if candidate else "")
+    monkeypatch.setenv("P6_APP_VERSION", COMMIT if candidate else "")
+    stack = Mock(images={"previous": "old-image", "current": IMAGE}, env={}, url="https://unused.invalid")
+    for helper in ("register", "save_movie", "assert_saved_calendar"):
+        monkeypatch.setattr(system_cases, helper, Mock(return_value="unchanged-uid"))
+
+    def health(*args, **kwargs):
+        version = COMMIT if candidate else "p5-current"
+        return Mock(headers={"X-App-Version": version if stack.env["P5_IMAGE"] == IMAGE else "p5-previous"})
+
+    monkeypatch.setattr(system_cases.requests, "get", health)
+    system_cases.test_s6_compatible_packaged_release_and_rollback(Mock(), stack)
+    assert stack.env["P5_IMAGE"] == "old-image"
+    assert stack.start_app.call_count == (3 if candidate else 2)
+
+
+def test_workflow_keeps_heavy_execution_opt_in_and_publication_after_gates():
+    workflow = yaml.load((ROOT / ".github/workflows/ci.yaml").read_text(), Loader=yaml.BaseLoader)
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["run_container_checks"]["default"] == inputs["publish_release"]["default"] == "false"
+    jobs = workflow["jobs"]
+    assert "run_container_checks" in jobs["integration"]["if"] and "workflow_dispatch" in jobs["integration"]["if"]
+    assert "run_container_checks" in jobs["system"]["if"] and "workflow_dispatch" in jobs["system"]["if"]
+    assert jobs["integration"]["needs"] == ["offline", "source-security"]
+    assert jobs["system"]["needs"] == "integration"
+    steps = jobs["system"]["steps"]
+    names = [step.get("name") for step in steps]
+    expected_order = [
+        "Build the release candidate once", "Inspect the exact candidate and generate its SBOM",
+        "S1-S7 packaged browser acceptance", "Validate complete candidate evidence", "Publish only the tested candidate",
+    ]
+    assert [names.index(name) for name in expected_order] == sorted(names.index(name) for name in expected_order)
+    publish = steps[names.index("Publish only the tested candidate")]
+    assert publish["if"] == "inputs.publish_release" and "docker build " not in publish["run"]
+    assert 'docker tag "$P6_IMAGE"' in publish["run"] and '"$IMAGE:sha-$GITHUB_SHA"' in publish["run"]
+    preflight = next(step for step in jobs["offline"]["steps"] if step.get("name") == "Validate release request")
+    assert "github.event.repository.default_branch" in preflight["env"]["DEFAULT_BRANCH"]
+    assert '"$GITHUB_REF" != "$DEFAULT_BRANCH"' in preflight["run"] and '"$CONTAINERS" != "true"' in preflight["run"]
+    assert workflow["permissions"] == {"contents": "read"}
+    for job in ("offline", "source-security", "integration"):
+        assert "packages" not in jobs[job].get("permissions", {})
+    assert yaml.safe_load((ROOT / "trivy.yaml").read_text())["ignore-unfixed"] is False
+    installer = yaml.load((ROOT / ".github/actions/setup-trivy/action.yaml").read_text(), Loader=yaml.BaseLoader)
+    assert installer["runs"]["using"] == "composite"
+    installation = installer["runs"]["steps"][0]
+    assert installation["shell"] == "bash" and f"/v{TRIVY_VERSION}/" in installation["run"]
+    assert "sha256sum --check" in installation["run"]

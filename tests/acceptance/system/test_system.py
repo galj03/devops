@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -147,6 +148,9 @@ def test_s5_backup_restore_to_separate_empty_database(page, stack, browser):
 
 
 def test_s6_compatible_packaged_release_and_rollback(page, stack):
+    if os.environ.get("P6_IMAGE"):
+        stack.env["P5_IMAGE"] = stack.images["previous"]
+        stack.start_app()
     register(page, stack)
     save_movie(page, stack)
     uid = assert_saved_calendar(page, stack)
@@ -154,7 +158,8 @@ def test_s6_compatible_packaged_release_and_rollback(page, stack):
         stack.env["P5_IMAGE"] = stack.images[version]
         stack.start_app()
         response = requests.get(stack.url + "/health/ready", timeout=5)
-        assert response.headers["X-App-Version"] == "p5-" + version
+        expected = os.environ["P6_APP_VERSION"] if version == "current" and os.environ.get("P6_IMAGE") else "p5-" + version
+        assert response.headers["X-App-Version"] == expected
         assert assert_saved_calendar(page, stack) == uid
 
 
