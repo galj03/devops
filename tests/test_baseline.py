@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from icalendar import Calendar
-from requests.exceptions import Timeout
+from pycin.api import UpstreamError
 
 from pycinwa.database.catalog import as_event
 
@@ -90,10 +90,8 @@ def test_upstream_timeout_does_not_affect_saved_list(web, sign_in, post_form):
     app, client, store = web
     sign_in(client)
     post_form(client, "/main/api/add-to-watchlist/1")
-    # API timeout handling itself remains P4; persistence is independent.
-    with patch("pycinwa.main.route.get_screenings", side_effect=Timeout("synthetic timeout")):
-        with pytest.raises(Timeout):
-            client.get("/main/")
+    with patch("pycinwa.main.route.get_screenings", side_effect=UpstreamError("synthetic timeout")):
+        assert client.get("/main/").status_code == 503
     assert client.get("/watchlist/").status_code == 200
     assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
 

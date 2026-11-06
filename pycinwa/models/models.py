@@ -1,3 +1,6 @@
+from datetime import datetime
+
+
 class Cinema:
     """
     A class used to represent a Cinema
@@ -93,3 +96,6 @@ class Event:
         self.cinema = cinema
         self.sold_out = sold_out
         self.attributes = attributes
+        self.is_current = True
+        self.updated_at: datetime | None = None
+        self.is_stale = False

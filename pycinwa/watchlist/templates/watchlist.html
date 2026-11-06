@@ -34,6 +34,18 @@
                         </td>
                         <td headers="date">
                             {{ movie_event.date }}
+                            {% if not movie_event.is_current %}
+                                <strong>No longer in the current programme.</strong>
+                            {% endif %}
+                            {% if movie_event.date <= now %}
+                                <strong>This screening has started.</strong>
+                            {% endif %}
+                            {% if movie_event.updated_at %}
+                                <small>Last updated: {{ movie_event.updated_at }}</small>
+                            {% endif %}
+                            {% if movie_event.is_stale %}
+                                <strong>Saved programme data may be out of date.</strong>
+                            {% endif %}
                         </td>
                         <td headers="cinema">
                             {{ movie_event.cinema.name }}

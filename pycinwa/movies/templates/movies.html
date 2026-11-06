@@ -34,6 +34,8 @@
                         {{ movie.name }}
                     </td>
                 </tr>
+            {% else %}
+                <tr><td>No movies are scheduled for this date.</td></tr>
             {% endfor %}
             </tbody>
         </table>

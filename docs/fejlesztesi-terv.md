@@ -10,7 +10,9 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **P2 megvalósítva és natív PostgreSQL-en ellenőrizve 2026. november 6-án:** [adatbázisréteg, migrációk, rögzített verziók és tesztbizonyíték](p2-adatbazis-es-ellenorzes.md). A történeti jegyzőkönyvben a konténeres ellenőrzés függőben maradt; P3 előfeltételeként a felhasználó kérésére annak sikerét feltételezzük, új futási bizonyíték nélkül.
 
-**P3 megvalósítva 2026. november 6-án:** [hitelesítés, adatbázisos felület és felhasználói watchlist](p3-hitelesites-es-watchlist.md). 55 szolgáltatás nélküli teszt sikeres, 16 valódi PostgreSQL-teszt kihagyva. Nem futott Docker-parancs vagy szolgáltatásindítás; a valódi P3 adatbázis-/konténerelfogadás későbbre halasztva. P4–P9 továbbra is tervezett munka.
+**P3 megvalósítva 2026. november 6-án:** [hitelesítés, adatbázisos felület és felhasználói watchlist](p3-hitelesites-es-watchlist.md). Történeti eredménye: 55 szolgáltatás nélküli teszt sikeres, 16 valódi PostgreSQL-teszt kihagyva. Nem futott Docker-parancs vagy szolgáltatásindítás.
+
+**P4 megvalósítva 2026. november 6-án:** [API-hibakezelés, frissítési állapot, időzóna és párhuzamos ICS-export](p4-api-frissites-es-export.md). A felhasználó kérésére P2 és P3 valós Docker-futását sikeresnek feltételezzük; ez nem új mérési bizonyíték. 150 offline teszt sikeres, 22 valódi PostgreSQL-teszt kihagyva. P4 közben sem futott Docker-parancs, konténer, szolgáltatásindítás vagy memóriaigényes build. A P4 éles konténeres ellenőrzése későbbre halasztva; P5–P9 továbbra is tervezett munka.
 
 Kiinduló források:
 

@@ -43,6 +43,13 @@
 </header>
 
 <main>
+    {% for warning in g.catalog_warnings | default([]) %}
+        <p role="alert">
+            Refresh failed for {{ warning.cinema }} ({{ warning.day }}).
+            Showing saved data; last successful refresh: {{ warning.last_success }}.
+            Retry this page later. Your watchlist is unchanged.
+        </p>
+    {% endfor %}
     {% block content %} {% endblock %}
 </main>
 

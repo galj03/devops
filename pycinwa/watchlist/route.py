@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from flask import Blueprint, render_template, redirect, url_for
 
 from pycinwa.watchlist.controller import WatchlistController
 from pycinwa.auth import login_required
+from pycinwa.database.catalog import BUDAPEST
 
 watchlist = Blueprint('watchlist', __name__, static_folder='static',
                       template_folder='templates',
@@ -21,7 +24,7 @@ def load_watchlist():
     """
     _watchlist_controller = WatchlistController()
     return render_template("watchlist.html",
-                           watchlist=_watchlist_controller.get_all())
+                           watchlist=_watchlist_controller.get_all(), now=datetime.now(BUDAPEST))
 
 
 @watchlist.post('/reset')

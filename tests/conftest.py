@@ -24,6 +24,7 @@ class MockDatabase:
             movie=Movie(id="0002", name="Baseline Movie", length_minutes=90, attributes=[]),
             starts_at=datetime(2026, 11, 7, 17, tzinfo=timezone.utc),
             booking_link="https://example.invalid/booking", attributes=[], sold_out=False,
+            updated_at=datetime(2026, 11, 6, 12, tzinfo=timezone.utc), is_current=True,
         )}
         self.items = set()
         self.auth_attempts = 0

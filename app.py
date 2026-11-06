@@ -7,6 +7,7 @@ from flask.cli import with_appcontext
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.exceptions import HTTPException
 
+from pycin.api import DEFAULT_BASE_URL, UpstreamError, validate_settings
 from pycinwa.auth import auth, initialize_auth, register_user, validate_registration
 from pycinwa.database import create_database_engine
 from pycinwa.error.route import error
@@ -44,9 +45,16 @@ def create_app(config: dict | None = None) -> Flask:
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
         SESSION_REFRESH_EACH_REQUEST=False,
         MAX_CONTENT_LENGTH=16 * 1024,
+        CINEMA_API_BASE_URL=os.environ.get("CINEMA_API_BASE_URL", DEFAULT_BASE_URL),
+        CINEMA_API_CONNECT_TIMEOUT=float(os.environ.get("CINEMA_API_CONNECT_TIMEOUT", "2")),
+        CINEMA_API_READ_TIMEOUT=float(os.environ.get("CINEMA_API_READ_TIMEOUT", "5")),
     )
     if config is not None:
         app.config.update(config)
+    validate_settings(
+        app.config["CINEMA_API_BASE_URL"],
+        app.config["CINEMA_API_CONNECT_TIMEOUT"], app.config["CINEMA_API_READ_TIMEOUT"],
+    )
     key = app.config["SECRET_KEY"]
     if not isinstance(key, str) or len(key) < 32:
         raise ValueError("SECRET_KEY must be a stable environment secret of at least 32 characters.")
@@ -84,6 +92,15 @@ def create_app(config: dict | None = None) -> Flask:
         return render_template(
             "error.html", error_name="Database unavailable",
             error_description="The database operation failed. Your saved list has not been replaced.",
+        ), 503
+
+    @app.errorhandler(UpstreamError)
+    def upstream_error(exc):
+        app.logger.warning("Cinema API unavailable without a usable cached result.")
+        return render_template(
+            "error.html", error_name="Cinema City unavailable",
+            error_description="Screenings could not be refreshed. Try again later. "
+                              "Your saved watchlist and export remain available.",
         ), 503
 
     return app

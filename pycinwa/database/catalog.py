@@ -1,11 +1,13 @@
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from flask import current_app, g, has_request_context
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import joinedload
 
 from pycin import CINEMAS, fetch_events
+from pycin.api import UpstreamError, local_timestamp
 from pycinwa.auth import database_engine
 from pycinwa.database import Cinema, FetchState, Movie, Screening, transaction
 from pycinwa.models import models
@@ -22,7 +24,7 @@ def day_bounds(day: date) -> tuple[datetime, datetime]:
 
 def as_event(screening: Screening) -> models.Event:
     movie = screening.movie
-    return models.Event(
+    event = models.Event(
         screening.id, screening.booking_link,
         models.Movie(
             movie.id, movie.name, movie.length_minutes, movie.video_link,
@@ -32,11 +34,27 @@ def as_event(screening: Screening) -> models.Event:
         models.Cinema(screening.cinema.id, screening.cinema.name),
         screening.sold_out, screening.attributes,
     )
+    event.is_current = screening.is_current
+    event.updated_at = screening.updated_at.astimezone(BUDAPEST) if screening.updated_at else None
+    event.is_stale = event.updated_at is not None and datetime.now(timezone.utc) - event.updated_at >= timedelta(minutes=15)
+    return event
 
 
 def store_events(cinema: models.Cinema, day: date, events: list[models.Event]) -> None:
     now = datetime.now(timezone.utc)
     start, end = day_bounds(day)
+    seen = set()
+    for event in events:
+        if str(event.cinema.id) != str(cinema.id):
+            raise ValueError("Fetched screening belongs to another cinema.")
+        event.date = local_timestamp(event.date)
+        if event.date.date() != day:
+            raise ValueError("Fetched screening belongs to another local date.")
+        if str(event.id) in seen:
+            raise ValueError("Duplicate fetched screening.")
+        seen.add(str(event.id))
+        if type(event.movie.length) is not int or not 0 < event.movie.length <= 2147483647:
+            raise ValueError("Fetched movie duration must be a positive database integer.")
     with transaction(database_engine()) as db:
         db.execute(insert(Cinema).values(id=str(cinema.id), name=cinema.name).on_conflict_do_update(
             index_elements=[Cinema.id], set_={"name": cinema.name},
@@ -46,13 +64,7 @@ def store_events(cinema: models.Cinema, day: date, events: list[models.Event]) -
             Screening.starts_at >= start, Screening.starts_at < end,
         ).values(is_current=False))
         for event in events:
-            if str(event.cinema.id) != str(cinema.id):
-                raise ValueError("Fetched screening belongs to another cinema.")
             starts_at = event.date
-            if starts_at.utcoffset() is None:
-                starts_at = starts_at.replace(tzinfo=BUDAPEST)
-            if starts_at.astimezone(BUDAPEST).date() != day:
-                raise ValueError("Fetched screening belongs to another local date.")
             movie = event.movie
             movie_values = {
                 "id": str(movie.id), "name": movie.name,
@@ -89,10 +101,25 @@ def get_screenings(day: date, cinema_id: str | None = None) -> list[models.Event
     for cinema in cinemas:
         with transaction(database_engine()) as db:
             state = db.get(FetchState, (str(cinema.id), day))
-            fresh = state is not None and now - state.last_success_at < timedelta(minutes=15)
+            last_success = state.last_success_at if state is not None else None
+            fresh = last_success is not None and now - last_success < timedelta(minutes=15)
         if not fresh:
-            events = list(fetch_events([datetime.combine(day, time.min)], [cinema]).select())
-            store_events(cinema, day, events)
+            try:
+                events = list(fetch_events([datetime.combine(day, time.min)], [cinema]).select())
+                store_events(cinema, day, events)
+            except UpstreamError:
+                current_app.logger.warning(
+                    "Cinema refresh failed: cinema=%s day=%s cached=%s.",
+                    cinema.id, day, last_success is not None,
+                )
+                if last_success is None:
+                    raise
+                if has_request_context():
+                    warnings = g.setdefault("catalog_warnings", [])
+                    warnings.append({
+                        "cinema": cinema.name, "day": day,
+                        "last_success": last_success.astimezone(BUDAPEST).isoformat(),
+                    })
     start, end = day_bounds(day)
     with transaction(database_engine()) as db:
         statement = select(Screening).options(

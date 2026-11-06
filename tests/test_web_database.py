@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from icalendar import Calendar
+from requests.exceptions import Timeout
 from sqlalchemy import func, select, update
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
@@ -13,13 +14,15 @@ from werkzeug.security import check_password_hash
 from app import create_app
 from pycin.pycin import Query
 from pycinwa.auth import check_auth_limit
-from pycinwa.database import Cinema, Movie, Screening, User, WatchlistItem, transaction
+from pycinwa.database import Cinema, FetchState, Movie, Screening, User, WatchlistItem, transaction
 from pycinwa.database.catalog import get_screenings, store_events
 from pycinwa.database.models import AuthRateLimit
 from pycinwa.models import models
+from pycinwa.watchlist.controller import WatchlistController
+from tests.test_api import api_body, api_response
 from tests.test_database import database, migrated_database
 
-__all__ = ["database", "migrated_database"]
+__all__ = ["api_body", "database", "migrated_database"]
 PASSWORD = "synthetic-web-test-password"
 
 
@@ -192,3 +195,113 @@ def test_bad_refresh_rolls_back_without_changing_saved_data(live_web):
     with app.app_context(), patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
             patch("pycinwa.database.catalog.fetch_events", return_value=Query([])):
         assert len(get_screenings(date(2026, 11, 7))) == 1
+
+
+@pytest.mark.parametrize("failure", ["timeout", "json", "missing", "duration"])
+def test_f4_real_data_survives_api_failure_and_recovers(live_web, post_form, api_body, failure):
+    app, client, engine, cinema, event, screening_id = live_web
+    register(client, "TestUser", post_form)
+    post_form(client, f"/main/api/add-to-watchlist/{screening_id}")
+    with transaction(engine) as db:
+        db.execute(update(FetchState).values(
+            last_success_at=datetime.now(timezone.utc) - timedelta(minutes=16),
+        ))
+
+    def snapshot():
+        with transaction(engine) as db:
+            return {
+                model.__tablename__: [dict(row) for row in db.execute(
+                    select(model.__table__).order_by(*model.__table__.primary_key.columns),
+                ).mappings()]
+                for model in (Cinema, Movie, Screening, FetchState, WatchlistItem)
+            }
+
+    before = snapshot()
+    failed_response = api_response(api_body)
+    if failure == "timeout":
+        failed_response = Timeout("synthetic")
+    elif failure == "json":
+        failed_response.json.side_effect = ValueError("synthetic")
+    elif failure == "missing":
+        del api_body["events"][0]["filmId"]
+    else:
+        api_body["films"][0]["length"] = 0
+    with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
+            patch("pycin.api.requests.get", side_effect=[failed_response, failed_response]) as get, \
+            patch("pycin.api.time.sleep"):
+        response = client.get("/main/?date=2026-11-07")
+        assert response.status_code == 200
+        assert b"Showing saved data" in response.data
+        assert b"Test Movie" in response.data
+        assert snapshot() == before
+        calls = get.call_count
+        assert client.get("/watchlist/").status_code == 200
+        assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
+        assert get.call_count == calls
+    api_body["films"][0].update(name="Recovered Movie", length=90)
+    api_body["events"][0]["filmId"] = "0002"
+    with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
+            patch("pycin.api.requests.get", return_value=api_response(api_body)) as get:
+        response = client.get("/main/?date=2026-11-07")
+        assert response.status_code == 200
+        assert b"Recovered Movie" in response.data
+        assert b"Refresh failed" not in response.data
+        assert b"Recovered Movie" in client.get("/main/?date=2026-11-07").data
+        get.assert_called_once()
+    with transaction(engine) as db:
+        assert db.get(Screening, screening_id).is_current
+        assert db.scalar(select(func.count()).select_from(WatchlistItem)) == 1
+        assert db.scalar(select(FetchState.result_count)) == 1
+    assert b"Recovered Movie" in client.get("/watchlist/").data
+
+
+def test_real_empty_api_success_preserves_watchlist_and_caches_empty_result(live_web, post_form):
+    app, client, engine, cinema, event, screening_id = live_web
+    register(client, "TestUser", post_form)
+    post_form(client, f"/main/api/add-to-watchlist/{screening_id}")
+    with transaction(engine) as db:
+        db.execute(update(FetchState).values(
+            last_success_at=datetime.now(timezone.utc) - timedelta(minutes=16),
+        ))
+    with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
+            patch("pycin.api.requests.get", return_value=api_response({"films": [], "events": []})) as get:
+        for _ in range(2):
+            response = client.get("/main/?date=2026-11-07")
+            assert response.status_code == 200
+            assert b"There are no events matching" in response.data
+            assert b"Refresh failed" not in response.data
+        get.assert_called_once()
+    with transaction(engine) as db:
+        assert db.scalar(select(FetchState.result_count)) == 0
+        assert db.get(Screening, screening_id).is_current is False
+        assert db.scalar(select(func.count()).select_from(WatchlistItem)) == 1
+    assert b"No longer in the current programme" in client.get("/watchlist/").data
+    assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
+
+
+def test_real_parallel_exports_are_isolated(live_web, post_form):
+    from threading import Barrier
+
+    app, client, engine, cinema, event, screening_id = live_web
+    second = app.test_client()
+    register(client, "FirstUser", post_form)
+    register(second, "SecondUser", post_form)
+    post_form(client, f"/main/api/add-to-watchlist/{screening_id}")
+    original = WatchlistController.get_all
+    barrier = Barrier(2)
+
+    def synchronized_read(controller):
+        events = original(controller)
+        barrier.wait(timeout=5)
+        return events
+
+    with patch.object(WatchlistController, "get_all", synchronized_read), \
+            patch("pycin.api.requests.get") as get:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(post_form, current, "/watchlist/export") for current in (client, second)]
+            responses = [future.result(timeout=10) for future in futures]
+    assert all(response.status_code == 200 for response in responses)
+    assert all(response.headers["Cache-Control"] == "private, no-store" for response in responses)
+    assert len(Calendar.from_ical(responses[0].data).walk("VEVENT")) == 1
+    assert Calendar.from_ical(responses[1].data).walk("VEVENT") == []
+    get.assert_not_called()

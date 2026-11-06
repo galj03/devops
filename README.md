@@ -12,7 +12,9 @@ P1 is complete: [baseline evidence, user decisions and target data model (Hungar
 
 P2 implements the PostgreSQL data model, Alembic migrations, hash-locked dependencies and persistent-volume Compose configuration. Its recorded native verification passed **23 tests**. For P3, successful P2 container execution is **assumed at the user's request**, not newly measured. See [the historical P2 evidence (Hungarian)](docs/p2-adatbazis-es-ellenorzes.md).
 
-P3 implements web registration/login/logout, signed cookie sessions, CSRF, database-backed authentication throttling and per-user PostgreSQL watchlists. Search and movie pages read persisted screenings; export uses in-memory ICS rather than shared files. **55 offline tests passed; 16 PostgreSQL tests were skipped.** No Docker command, container or database server was started during P3. See [P3 behavior, user flows and deferred acceptance checks (Hungarian)](docs/p3-hitelesites-es-watchlist.md). Full API hardening and refresh/error behavior remain P4 work.
+P3 implements web registration/login/logout, signed cookie sessions, CSRF, database-backed authentication throttling and per-user PostgreSQL watchlists. Search and movie pages read persisted screenings; export uses in-memory ICS rather than shared files. Its historical verification was **55 offline tests passed; 16 PostgreSQL tests skipped**. See [P3 behavior and user flows (Hungarian)](docs/p3-hitelesites-es-watchlist.md).
+
+P4 implements bounded API requests/retries, complete response validation, visible stale-cache fallback, Budapest/DST time validation and independently buffered private ICS exports. **150 offline tests passed; 22 PostgreSQL tests skipped.** Successful real P2/P3 Docker execution is assumed at the user's request, not newly measured. No Docker command, container, server, image build or environment installation was run for P4. See [P4 behavior, evidence and deferred acceptance (Hungarian)](docs/p4-api-frissites-es-export.md).
 
 ## Initialization
 
@@ -33,7 +35,9 @@ $env:SESSION_COOKIE_SECURE = "false"  # loopback HTTP only; default is true
 .\.venv\Scripts\python.exe -m flask --app app:create_app run
 ```
 
-PyCharm is not required. This starts the Flask development server, not a production WSGI deployment. PostgreSQL and `SECRET_KEY` are mandatory; the application does not automatically load `.env`, create a database or migrate the schema. Normal browsing depends on the live Cinema City API when the 15-minute database cache expires. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
+PyCharm is not required. This starts the Flask development server, not a production WSGI deployment. PostgreSQL and `SECRET_KEY` are mandatory; the application does not automatically load `.env`, create a database or migrate the schema. Browsing refreshes the Cinema City API when the 15-minute database cache expires. If a refresh fails, previously saved data (including a previously empty result) is shown with a warning and its last successful refresh time. With no previous success for a requested cinema/date, the page returns **503**, not an empty success. Saved watchlists and export never fetch the API. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
+
+Optional process environment settings: `CINEMA_API_BASE_URL` (default Cinema City HTTPS endpoint), `CINEMA_API_CONNECT_TIMEOUT=2` and `CINEMA_API_READ_TIMEOUT=5` (positive, finite seconds). Each cinema/date GET has at most **two attempts**, with one 0.1-second retry delay, only for connection/timeout errors or HTTP 429/500/502/503/504. Redirects, other HTTP errors and invalid payloads are not retried. Timeouts are per connection/read, not a total page deadline; an all-cinemas request refreshes up to 17 endpoints sequentially.
 
 `scripts\Initialize-LocalEnvironment.ps1` creates an ignored `.env` with separate generated database/session secrets and a local HTTP cookie flag, without overwriting an existing file. A P2-era `.env` needs a newly generated stable `SECRET_KEY`. Set these values in the process environment without printing them; use `SESSION_COOKIE_SECURE=true` behind HTTPS.
 
@@ -54,7 +58,7 @@ $env:TEST_DATABASE_URL = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-Without `TEST_DATABASE_URL`, the 16 real PostgreSQL tests are explicitly skipped: **55 passed, 16 skipped** is not full database verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3 intentionally changes session, authentication and HTTP behavior.
+Without `TEST_DATABASE_URL`, the 22 real PostgreSQL tests are explicitly skipped: **150 passed, 22 skipped** is not full database verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
 
 The historical P2 local checker below **starts and restarts its own PostgreSQL server**. Do not run it while service startup is prohibited:
 
@@ -66,11 +70,13 @@ The historical P2 local checker below **starts and restarts its own PostgreSQL s
 
 The script creates its own temporary, password-protected, loopback-only PostgreSQL cluster. It migrates the current schema, runs the current tests, compares stored data after reconnect and database restart, then stops and removes only its own cluster. It does not use or stop an existing PostgreSQL service. It was not run during P3.
 
-When service-based checking is permitted, set a separate disposable `TEST_DATABASE_URL` and run the 16 P2/P3 acceptance tests against an already available PostgreSQL:
+When service-based checking is permitted, set a separate disposable `TEST_DATABASE_URL` and run the 22 P2/P3/P4 acceptance tests against an already available PostgreSQL:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests\test_database.py tests\test_web_database.py -q -p no:cacheprovider
 ```
+
+The focused command above now includes all 22 P2/P3/P4 PostgreSQL tests, including six deferred P4 cases for actual data preservation/recovery, successful empty refresh and parallel private export.
 
 For an existing disposable development database, set `DATABASE_URL` to a `postgresql+psycopg` URL and run:
 
@@ -110,10 +116,14 @@ After signing in, events can be added to your private ***watchlist*** using the 
 
 Lists only the signed-in user's database-backed watchlist. Signing in from another browser restores access to the same saved list; session expiry does not delete it.
 
+Rows show the last update time and mark old programme data, screenings no longer in the current programme, and already-started screenings. These entries are preserved and can still be removed or exported.
+
 The watchlist can be reset by clicking on the *Reset* button.
 
 The events from the watchlist can be exported and downloaded in an .ics file.
 These files can be imported by *Google Calendar*, for example.
+
+Downloads use UTC timestamps with the real elapsed movie duration, stable screening UIDs and `Cache-Control: private, no-store`. Each request has its own memory buffer; no shared export file is created.
 
 ### Movies page
 

@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from pycin.pycin import CinemaEventFactory
 
@@ -18,7 +19,7 @@ class TestCinemaEventFactory(unittest.TestCase):
         self.assertEqual(new_event.id, 10)
         self.assertEqual(new_event.movie, 'The Dark Knight')
         self.assertEqual(new_event.cinema, 2)
-        self.assertEqual(new_event.date, datetime(2024, 4, 27, 10, 0))
+        self.assertEqual(new_event.date, datetime(2024, 4, 27, 10, 0, tzinfo=ZoneInfo("Europe/Budapest")))
         self.assertEqual(new_event.sold_out, False)
         self.assertEqual(new_event.booking_link, 'asd')
         self.assertCountEqual(new_event.attributes, dict())

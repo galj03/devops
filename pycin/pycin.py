@@ -6,13 +6,12 @@
 @date:      2019.02.24.
 """
 
-import requests
 import time
-import json
 import logging
 
+from pycin.api import DEFAULT_BASE_URL, parse_timestamp, request_body, validated_cinemas, validated_events
 from pycinwa.models.models import Cinema, Movie, Event
-from functools import lru_cache, wraps
+from functools import wraps
 from datetime import datetime
 
 DATE_FORMAT = '%Y-%m-%d'
@@ -22,8 +21,7 @@ UNTIL_DATE = '2020-12-31'
 # Available languages are `en_GB` or `hu_HU`
 LANGUAGE = 'en_GB'
 
-DATA_API_URL = ('https://www.cinemacity.hu/hu/'
-                'data-api-service/v1/quickbook/10102/')
+DATA_API_URL = DEFAULT_BASE_URL
 EVENT_URL = ('{data_api_url}film-events/in-cinema/'
              '{id}/at-date/{date}?attr=&lang={lang}')
 CINEMA_URL = ('{data_api_url}cinemas/with-event/'
@@ -108,13 +106,13 @@ def fetch_events(dates=None, cinemas=None):
                 cinema, date)
 
             for movie in raw_movies:
-                if movie['id'] not in movies:
-                    id = movie['id']
+                if str(movie['id']) not in movies:
+                    id = str(movie['id'])
                     movies[id] = CinemaEventFactory.create_movie(**movie)
 
             for event in raw_events:
-                events[event['id']] = CinemaEventFactory.create_event(
-                    movie=movies[event['filmId']],
+                events[(str(cinema.id), str(event['id']))] = CinemaEventFactory.create_event(
+                    movie=movies[str(event['filmId'])],
                     cinema=cinema,
                     **event)
 
@@ -154,19 +152,12 @@ def fetch_raw_events(cinema, date):
         The fetched data of films and events in a tuple of
         dictionaries.
     """
-    response = requests.get(EVENT_URL.format(
-        data_api_url=DATA_API_URL, id=cinema.id,
-        date=date, lang=LANGUAGE))
-
-    data = json.loads(response.text)['body']
-
-    time.sleep(0.1)
-
-    return data['films'], data['events']
+    data = request_body(EVENT_URL.format(
+        data_api_url="", id=cinema.id, date=date, lang=LANGUAGE))
+    return validated_events(data, date)
 
 
 @logged
-@lru_cache(maxsize=1)
 def fetch_raw_cinemas(until_date):
     """Fetches the cinema data from the CinemaCity data API.
 
@@ -178,15 +169,9 @@ def fetch_raw_cinemas(until_date):
         The fetched data of films and events in a tuple of
         dictionaries.
     """
-    response = requests.get(CINEMA_URL.format(
-        data_api_url=DATA_API_URL, until_date=until_date,
-        lang=LANGUAGE))
-
-    data = json.loads(response.text)['body']
-
-    time.sleep(0.1)
-
-    return data['cinemas']
+    data = request_body(CINEMA_URL.format(
+        data_api_url="", until_date=until_date, lang=LANGUAGE))
+    return validated_cinemas(data)
 
 
 class CinemaEventFactory:
@@ -197,8 +182,7 @@ class CinemaEventFactory:
             id=parameters['id'],
             movie=parameters['movie'],
             cinema=parameters['cinema'],
-            date=datetime.strptime(
-                parameters['eventDateTime'], EVENT_DATE_FORMAT),
+            date=parse_timestamp(parameters['eventDateTime']),
             sold_out=parameters['soldOut'],
             booking_link=parameters['bookingLink'],
             attributes=tuple(parameters['attributeIds']))

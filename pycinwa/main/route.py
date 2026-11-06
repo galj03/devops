@@ -19,6 +19,8 @@ def load_main():
     try:
         if args.get("date"):
             day = datetime.strptime(args["date"], DATE_FORMAT).date()
+            if day.isoformat() != args["date"] or day == datetime.max.date():
+                raise ValueError("Invalid date")
         if args.get("max_length") and int(args["max_length"]) <= 0:
             raise ValueError("Nonpositive duration")
         cinema_id = args.get("cinemas") if not args.get("allCinemas") else None
