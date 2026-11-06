@@ -12,7 +12,9 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **P3 megvalósítva 2026. november 6-án:** [hitelesítés, adatbázisos felület és felhasználói watchlist](p3-hitelesites-es-watchlist.md). Történeti eredménye: 55 szolgáltatás nélküli teszt sikeres, 16 valódi PostgreSQL-teszt kihagyva. Nem futott Docker-parancs vagy szolgáltatásindítás.
 
-**P4 megvalósítva 2026. november 6-án:** [API-hibakezelés, frissítési állapot, időzóna és párhuzamos ICS-export](p4-api-frissites-es-export.md). A felhasználó kérésére P2 és P3 valós Docker-futását sikeresnek feltételezzük; ez nem új mérési bizonyíték. 150 offline teszt sikeres, 22 valódi PostgreSQL-teszt kihagyva. P4 közben sem futott Docker-parancs, konténer, szolgáltatásindítás vagy memóriaigényes build. A P4 éles konténeres ellenőrzése későbbre halasztva; P5–P9 továbbra is tervezett munka.
+**P4 megvalósítva 2026. november 6-án:** [API-hibakezelés, frissítési állapot, időzóna és párhuzamos ICS-export](p4-api-frissites-es-export.md). A felhasználó kérésére P2 és P3 valós Docker-futását sikeresnek feltételezzük; ez nem új mérési bizonyíték. 150 offline teszt sikeres, 22 valódi PostgreSQL-teszt kihagyva. P4 közben sem futott Docker-parancs, konténer, szolgáltatásindítás vagy memóriaigényes build.
+
+**P5 implementálva, konténeres elfogadása függőben 2026. november 6-án:** [24 elfogadási eset, WSGI-csomagolás, CI és mért offline eredmények](p5-tesztek-es-ci.md). P2/P3/P4 valós Docker-sikerét a felhasználó kérésére feltételezzük, nem újramérjük. 172 teszt sikeres, 37 kihagyva, 96,28% alkalmazás-utasításlefedettség; a 9/8/7 kategória pontosan 24 esetként gyűjthető. Nem futott Docker-parancs, konténer, böngésző, adatbázis-szerver vagy image-build. A teljes integrációs/rendszerszintű CI csak külön kézi engedéllyel indítható. P6–P9 továbbra is tervezett munka; P5 teljes elfogadásához a halasztott futások szükségesek.
 
 Kiinduló források:
 

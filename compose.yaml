@@ -1,4 +1,34 @@
 services:
+  app:
+    image: ${APP_IMAGE:-pycinwa:local}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-development}
+    environment:
+      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+      SECRET_KEY: ${SECRET_KEY:?Stable session secret is required}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+    ports:
+      - "127.0.0.1:5000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+      - outbound
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
   db:
     image: postgres:18.2-bookworm
     environment:
@@ -51,3 +81,4 @@ volumes:
 networks:
   database:
     internal: true
+  outbound:

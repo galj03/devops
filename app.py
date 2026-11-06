@@ -13,6 +13,7 @@ from pycinwa.database import create_database_engine
 from pycinwa.error.route import error
 from pycinwa.main.route import main
 from pycinwa.movies.route import movies
+from pycinwa.health import health, version_header
 from pycinwa.watchlist.route import watchlist
 
 
@@ -45,6 +46,7 @@ def create_app(config: dict | None = None) -> Flask:
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
         SESSION_REFRESH_EACH_REQUEST=False,
         MAX_CONTENT_LENGTH=16 * 1024,
+        APP_VERSION=os.environ.get("APP_VERSION", "development"),
         CINEMA_API_BASE_URL=os.environ.get("CINEMA_API_BASE_URL", DEFAULT_BASE_URL),
         CINEMA_API_CONNECT_TIMEOUT=float(os.environ.get("CINEMA_API_CONNECT_TIMEOUT", "2")),
         CINEMA_API_READ_TIMEOUT=float(os.environ.get("CINEMA_API_READ_TIMEOUT", "5")),
@@ -59,10 +61,12 @@ def create_app(config: dict | None = None) -> Flask:
     if not isinstance(key, str) or len(key) < 32:
         raise ValueError("SECRET_KEY must be a stable environment secret of at least 32 characters.")
     app.extensions["database"] = create_database_engine(app.config["DATABASE_URL"])
-    for blueprint in (auth, main, error, watchlist, movies):
+    for blueprint in (health, auth, main, error, watchlist, movies):
         app.register_blueprint(blueprint)
     initialize_auth(app)
     app.cli.add_command(create_user)
+
+    app.after_request(version_header)
 
     @app.get("/")
     def index():

@@ -52,6 +52,8 @@ def initialize_auth(app) -> None:
     @app.before_request
     def authentication_and_csrf():
         g.user = None
+        if request.blueprint == "health":
+            return None
         user_id = session.get("user_id")
         if user_id is not None:
             issued = session.get("logged_in_at")

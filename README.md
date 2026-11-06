@@ -16,6 +16,8 @@ P3 implements web registration/login/logout, signed cookie sessions, CSRF, datab
 
 P4 implements bounded API requests/retries, complete response validation, visible stale-cache fallback, Budapest/DST time validation and independently buffered private ICS exports. **150 offline tests passed; 22 PostgreSQL tests skipped.** Successful real P2/P3 Docker execution is assumed at the user's request, not newly measured. No Docker command, container, server, image build or environment installation was run for P4. See [P4 behavior, evidence and deferred acceptance (Hungarian)](docs/p4-api-frissites-es-export.md).
 
+P5 adds **9 unit + 8 integration + 7 browser/system acceptance cases**, strict JUnit report gates, GitHub Actions, a non-root Gunicorn runtime image and health/version endpoints. Current verification: **172 passed, 37 skipped; 96.28% application statement coverage**. P2/P3/P4 real Docker success is assumed at the user's request, not newly measured. No Docker command, container, browser, database server or image build was run for P5. Container-based CI jobs require an explicit manual opt-in and have not run. See [P5 acceptance mapping, reproduction and deferred evidence (Hungarian)](docs/p5-tesztek-es-ci.md).
+
 ## Initialization
 
 The repository can be cloned via the following command:
@@ -55,10 +57,21 @@ After starting the application, the website will be available at **http://127.0.
 
 ```powershell
 $env:TEST_DATABASE_URL = ""
+$env:P5_RUN_CONTAINERS = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-Without `TEST_DATABASE_URL`, the 22 real PostgreSQL tests are explicitly skipped: **150 passed, 22 skipped** is not full database verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
+With these explicit offline settings, **172 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
+
+Run the P5 unit acceptance/report gate without services:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests\acceptance\test_unit.py -q -p no:cacheprovider --junitxml=reports\unit.xml
+.\.venv\Scripts\python.exe -m scripts.check_p5_report unit reports\unit.xml
+.\.venv\Scripts\python.exe -m flake8 app.py pycin pycinwa tests scripts setup.py
+```
+
+The [CI workflow](.github/workflows/ci.yaml) runs lint, these nine acceptance cases and offline regressions/coverage on push and pull request. Only a **workflow_dispatch** run with **run_container_checks=true** starts PostgreSQL containers, builds runtime images and installs/runs Chromium. Each acceptance category requires its exact number of unique successful cases; skips, duplicates, missing cases and failures reject the report. CI uploads commit-named JUnit/coverage artifacts. Do not enable the container option while heavy execution is prohibited.
 
 The historical P2 local checker below **starts and restarts its own PostgreSQL server**. Do not run it while service startup is prohibited:
 
@@ -87,7 +100,7 @@ For an existing disposable development database, set `DATABASE_URL` to a `postgr
 
 Never put a real password in committed files or paste a connection URL into a public log. Database tests use a separate `TEST_DATABASE_URL` and create/drop randomly named test databases; the supplied account must have `CREATEDB`. Do not use production credentials.
 
-## Optional Compose environment (not executed in P2)
+## Compose environment (P5 runtime verification deferred)
 
 Only run this when container execution is permitted:
 
@@ -95,11 +108,18 @@ Only run this when container execution is permitted:
 .\scripts\Initialize-LocalEnvironment.ps1
 docker compose up -d --wait db
 docker compose run --rm --build migrate
+docker compose up -d --build --wait app
 ```
 
-PostgreSQL 18.2 has no published host port, uses an internal network and stores data in the project-scoped `postgres_data` volume mounted at `/var/lib/postgresql`. The tooling image is for P2 migrations/tests, **not the production web application**.
+The application is available at **http://127.0.0.1:5000**. Migration is an explicit step before starting the application, not a worker startup side effect. The runtime [Dockerfile](Dockerfile) installs only hash-locked runtime dependencies, runs Gunicorn as UID/GID 10001, uses a read-only root filesystem and bounded temporary storage. The stable session secret comes from the ignored `.env`; its generated `SESSION_COOKIE_SECURE=false` setting is for loopback HTTP only. Use HTTPS and secure cookies for deployment.
+
+PostgreSQL 18.2 has no published host port, uses an internal network and stores data in the project-scoped `postgres_data` volume mounted at `/var/lib/postgresql`. A separate outbound application network permits Cinema City API requests. The [historical tooling image](Dockerfile.p2) remains for migrations/tests, **not the production web application**.
+
+`GET /health/live` does not use authentication, the database or the external API. `GET /health/ready` returns 200 only when the database is reachable with schema revision `0002`; otherwise it logs the failure class and returns a detail-free 503. Compose uses readiness. `X-App-Version` identifies the build (`APP_VERSION` build argument, default `development`); health checks do not expose credentials or trigger API refresh.
 
 The prepared `.\scripts\Test-P2Compose.ps1` verifies migrations, tests, reconnect, database restart and container replacement in a dedicated test project. It finishes with `down` **without deleting the volume**. Changing the Compose project name selects a different volume; deleting the volume loses the data. These container checks have not been run.
+
+The separate [P5 test stack](compose.p5.yaml) uses generated test secrets, randomly named projects/volumes, ephemeral loopback ports and an internal-only controlled API substitute. Its teardown deletes **only its own test volumes**, never the development volume. See [P5 instructions](docs/p5-tesztek-es-ci.md) before enabling it.
 
 ## Available web pages and features
 

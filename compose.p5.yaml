@@ -1,0 +1,69 @@
+services:
+  app:
+    image: ${P5_IMAGE:?P5 test image required}
+    environment:
+      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Test password required}@${P5_DB_HOST:-db}:5432/${P5_DB_NAME:-pycinwa}
+      SECRET_KEY: ${SECRET_KEY:?Test session secret required}
+      SESSION_COOKIE_SECURE: "false"
+      CINEMA_API_BASE_URL: http://api:8080/
+      CINEMA_API_CONNECT_TIMEOUT: "0.5"
+      CINEMA_API_READ_TIMEOUT: "0.5"
+    ports: ["127.0.0.1::8000"]
+    networks: [test]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  db:
+    image: postgres:18.2-bookworm
+    environment: &pg
+      POSTGRES_USER: pycinwa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Test password required}
+      POSTGRES_DB: pycinwa
+      TZ: UTC
+    volumes: ["data:/var/lib/postgresql"]
+    networks: [test]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pycinwa -d pycinwa"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  restored:
+    image: postgres:18.2-bookworm
+    environment:
+      <<: *pg
+      POSTGRES_DB: restored
+    volumes: ["restored:/var/lib/postgresql"]
+    networks: [test]
+    profiles: [restore]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pycinwa -d restored"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    image: ${P5_IMAGE:?P5 test image required}
+    entrypoint: ["python", "/fixtures/api_stub.py"]
+    volumes: ["./tests/acceptance/api_stub.py:/fixtures/api_stub.py:ro"]
+    ports: ["127.0.0.1::8080"]
+    networks: [test]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  data:
+  restored:
+networks:
+  test:
+    internal: true
