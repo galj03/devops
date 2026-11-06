@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:18.2-bookworm
+    environment:
+      POSTGRES_USER: pycinwa
+      POSTGRES_DB: pycinwa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts\Initialize-LocalEnvironment.ps1 first}
+      TZ: UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pycinwa -d pycinwa"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.p2
+    environment: &database_environment
+      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+    profiles: ["tools"]
+
+  p2-tests:
+    build:
+      context: .
+      dockerfile: Dockerfile.p2
+    environment:
+      <<: *database_environment
+      TEST_DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+    command: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+    profiles: ["tools"]
+
+volumes:
+  postgres_data:
+
+networks:
+  database:
+    internal: true

@@ -1,0 +1,17 @@
+.git
+.env
+.env.*
+.venv
+.tox
+.idea
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+.coverage*
+htmlcov
+flask_session
+uploads
+build
+dist
+*.egg-info

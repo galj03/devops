@@ -6,7 +6,9 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **A dokumentum tervezett munkát rögzít, nem megvalósítási vagy tesztelési bizonyíték.** A felsorolt feladatok csak ellenőrzött eredménnyel tekinthetők késznek.
 
-**P1 lezárva 2026. november 6-án:** a felhasználói válaszokat, véglegesített architektúradöntéseket, céladatmodellt és ellenőrzött kiinduló utakat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti. P2–P9 továbbra is tervezett munka.
+**P1 lezárva 2026. november 6-án:** a felhasználói válaszokat, véglegesített architektúradöntéseket, céladatmodellt és ellenőrzött kiinduló utakat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti.
+
+**P2 megvalósítva és natív PostgreSQL-en ellenőrizve 2026. november 6-án:** [adatbázisréteg, migrációk, rögzített verziók és tesztbizonyíték](p2-adatbazis-es-ellenorzes.md). Felhasználói kérésre konténer nem futott; a Compose-konfiguráció statikus ellenőrzése sikeres, konténeres reprodukciója és volume-/konténercsere-bizonyítéka függőben maradt. P3–P9 továbbra is tervezett munka.
 
 Kiinduló források:
 
@@ -300,7 +302,7 @@ A mentés a felhasználói rekordokat és a hozzájuk kötött watchlisteket ál
 | Lépés | Függőség | Feladat | Kész, ha… |
 |---|---|---|---|
 | P1 | Nincs | Kiinduló funkciók, tesztparancsok és konfigurációk rögzítése; architektúradöntések. | **Kész: 2026-11-06.** [Kiinduló utak, válaszok, céladatmodell és 13 sikeres teszt](p1-kiindulas-es-dontesek.md) visszakereshetők. |
-| P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | Tiszta adatbázis létrehozható, migrálható és kapcsolatváltás után visszaolvasható. |
+| P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | **Megvalósítva, natívan ellenőrizve:** tiszta PostgreSQL 18.2 migrálható, új kapcsolattal és újraindítás után visszaolvasható; 23 teszt sikeres. [P2-bizonyíték](p2-adatbazis-es-ellenorzes.md). A Compose futási/volume-/konténercsere-ellenőrzése felhasználói kérésre függőben. |
 | P3 | P2 | Webes regisztráció, felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | F1–F3 és F5 működik, regisztráció után automatikus bejelentkezéssel; nincs sessionben tárolt üzleti adat, és a felhasználói listák izoláltak. |
 | P4 | P3 | API-hibakezelés, frissítési állapot, időzóna és párhuzamosan biztonságos ICS-export. | API-hiba nem okoz adatvesztést; exportált időpontok és tartalom ellenőrzöttek. |
 | P5 | P4 | A 24 teszteset teljessé tétele, tiszta környezeti reprodukció és CI. | Mindhárom kategória fut, riportol, és a csomagolt alkalmazás felhasználói útját ellenőrzi. |
@@ -341,6 +343,6 @@ A korábbi projekt elfogadhatósága, a kategóriánkénti tesztszám és az ada
 - A választott GitOps-/IaC-alternatíva elvárt képességeinek elfogadása.
 - Az SLO mérési időablaka és a helyreállítási gyakorlat elvárt terhelése.
 - Az RTO/RPO és mérési terhelés véglegesítése; a session 8 órás abszolút élettartama és a 15 perces adatfrissítési érvényesség P1-ben kiválasztott kezdőérték.
-- A konkrét runtime-/csomagverziók kompatibilitási ellenőrzése és rögzítése P2-ben. A webes regisztráció szükségessége P1-ben eldőlt: kötelező.
+- P2-ben Python 3.12.10 és natív PostgreSQL 18.2 mellett sikeres a kompatibilitási ellenőrzés; a közvetlen és tranzitív Python-függőségek hash-sel rögzítettek. A Linux-konténeres futás és a PostgreSQL-image digestjének ellenőrzése még hiányzik. A webes regisztráció szükségessége P1-ben eldőlt: kötelező.
 
 A teljes projekt elfogadásához legalább 30 pont szükséges. Ettől független kötelező feltétel a tiszta környezetben történő reprodukció, a valódi hozzáférési titkok hiánya és legalább egy felhasználói folyamat automatizált igazolása. Ez a terv nem garantál pontszámot; a megvalósítás és az ellenőrizhető bizonyítékok alapozzák meg az értékelést.

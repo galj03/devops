@@ -164,3 +164,5 @@ Mentési szerződés:
 - AI-val készített baseline-tesztek ellenőrzése: előbb az eredeti 5 teszt, majd mind a 13 teszt és az elkülönített TOX-futtatás sikeres; az eredeti nulla tesztes discovery mért hibája megszüntetve. A felhasználói döntések jóváhagyottak, az új forráskód manuális felhasználói felülvizsgálata nem állított tény.
 
 **Következő lépés P2:** verziók és függőségek összehangolása/rögzítése, PostgreSQL + Compose-volume, SQLAlchemy-modellek, Alembic-migrációk, tiszta adatbázis és új kapcsolattal történő visszaolvasás tesztjei. P3 hozza a regisztrációt/hitelesítést; P4 az API-/exporthibák javítását; P5 a teljes háromkategóriás tesztbizonyítékot.
+
+**P1 utáni állapot:** a [P2-jegyzőkönyv](p2-adatbazis-es-ellenorzes.md) rögzíti a megvalósított adatbázisréteget és a natív PostgreSQL-ellenőrzést. Ez a P1-dokumentum továbbra is a történeti kiinduló állapotot írja le; a konténeres ellenőrzés felhasználói kérésre függőben maradt.
