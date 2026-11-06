@@ -4,6 +4,10 @@
 
 ### This project was made as a mandatory assignment on the Advanced Python course at the University of Szeged.
 
+## Development plan
+
+The DevOps development plan, database migration, test strategy and acceptance criteria are documented in [the development plan (Hungarian)](docs/fejlesztesi-terv.md).
+
 ## Initialization
 
 The repository can be cloned via the following command:
