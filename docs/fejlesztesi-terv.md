@@ -6,6 +6,8 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **A dokumentum tervezett munkát rögzít, nem megvalósítási vagy tesztelési bizonyíték.** A felsorolt feladatok csak ellenőrzött eredménnyel tekinthetők késznek.
 
+**P1 lezárva 2026. november 6-án:** a felhasználói válaszokat, véglegesített architektúradöntéseket, céladatmodellt és ellenőrzött kiinduló utakat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti. P2–P9 továbbra is tervezett munka.
+
 Kiinduló források:
 
 - [Projektkövetelmények](../../kovetelmenyek.txt).
@@ -24,9 +26,9 @@ A követelményeket és tananyagokat tartalmazó hivatkozások a jelenlegi munka
 - Tesztkategóriánként lehetőség szerint **5–10 teszt** szükséges: unit, integrációs és rendszerszintű. Ez nem összesen 5–10 tesztet jelent.
 - A sessionben tárolt watchlistet és lekért vetítési adatokat **PostgreSQL-adatbázis** váltja ki.
 - A PostgreSQL külön konténerben fut; adatai tartós volume-on helyezkednek el.
-- A watchlist **bejelentkezett felhasználói fiókhoz** kapcsolódik. Bejelentkezés és kijelentkezés szükséges; nyilvános regisztráció nem feltétele az alapváltozatnak.
+- A watchlist **bejelentkezett felhasználói fiókhoz** kapcsolódik. Webes regisztráció, bejelentkezés és kijelentkezés szükséges; sikeres regisztráció után automatikus bejelentkezés történik.
 - A session csak a hitelesített felhasználó azonosítóját és a szükséges bejelentkezési/CSRF-állapotot kezeli; watchlist, lekért vetítések és fájlelérési utak nem kerülnek bele.
-- Javasolt a Flask beépített, aláírt cookie-alapú sessionje stabil, környezetből kapott titkos kulccsal. A fájlrendszeres Flask-Session tárolás nem szükséges.
+- Kiválasztott megoldás a Flask beépített, aláírt cookie-alapú sessionje stabil, környezetből kapott titkos kulccsal, 8 órás abszolút élettartammal. A fájlrendszeres Flask-Session tárolás nem szükséges.
 - Az adatnak túl kell élnie az alkalmazás és az adatbázis konténerének újraindítását. Az elfogadási ellenőrzés ezen túl a konténerek cseréjét is vizsgálja ugyanazon megőrzött adattárolóval.
 
 ### 2.1. Funkcionális alkalmasság
@@ -59,14 +61,14 @@ A PostgreSQL csak a belső alkalmazáshálózaton legyen elérhető; publikus ad
 
 ### 3.1. Adatmodell és lekérési állapot
 
-Javasolt minimális táblák:
+Kiválasztott minimális táblák; a kulcsokat, mezőket és tranzakciós invariánsokat a [P1 céladatmodellje](p1-kiindulas-es-dontesek.md#7-p2-ben-megvalósítandó-céladatmodell) részletezi:
 
 | Tábla | Szerep és fontos invariáns |
 |---|---|
-| `users` | Belső felhasználóazonosító, egyedi felhasználónév és biztonságos jelszóhash; nyers jelszó nem tárolható. |
+| `users` | Belső felhasználóazonosító, kis-/nagybetűtől függetlenül egyedi normalizált felhasználónév és biztonságos jelszóhash; nyers jelszó nem tárolható. |
 | `cinemas` | Külső moziazonosító és név. |
 | `movies` | Külső filmazonosító, cím, játékidő, előzetes és plakát hivatkozása, szükséges attribútumok. |
-| `screenings` | Külső vetítésazonosító, film és mozi kapcsolata, időpont, foglalási link, telítettség és frissítési idő. |
+| `screenings` | Belső azonosító; mozin belül egyedi külső vetítésazonosító, film és mozi kapcsolata, időpont, foglalási link, telítettség, aktualitás és frissítési idő. |
 | `watchlist_items` | Felhasználó és vetítés kapcsolata, idegen kulccsal a `users` táblára; a pár egyedi, így ismételt hozzáadás nem duplikál. |
 | `fetch_state` | Mozi–dátum lekérés utolsó sikeres frissítése; üres eredmény is megkülönböztethető a még le nem kért adattól. |
 
@@ -81,11 +83,14 @@ Feladatok:
 - A `session['fetched']` helyett adatbázisból feloldott vetítésazonosító használata. Hiányzó azonosító ne hozzon létre kitalált vetítést.
 - A `session['UPLOAD_FOLDER']` kiváltása alkalmazáskonfigurációval, vagy a fájltárolás teljes elhagyása memóriából történő ICS-letöltéssel.
 
-A frissítés kezdetben kérésre történjen, rövid, dokumentált érvényességi idővel; nem szükséges ütemezett worker. Javasolt kezdőérték 15 perc, amelyet mérés és az adatforrás használati feltételei alapján felül kell vizsgálni.
+A frissítés kezdetben kérésre történjen, mozi–dátum páronként 15 perces érvényességi idővel; nem szükséges ütemezett worker. A kiválasztott kezdőértéket mérés és az adatforrás használati feltételei alapján felül kell vizsgálni.
 
 ### 3.2. Bejelentkezés és felhasználóhoz kötött watchlist
 
-- Bejelentkezési oldal, hitelesítés és kijelentkezési művelet szükséges. Kezdetben dokumentált CLI-paranccsal hozhatók létre fiókok, biztonságos jelszóbekéréssel; nyilvános regisztráció külön bővítés lehet.
+- Regisztrációs és bejelentkezési oldal, hitelesítés és kijelentkezési művelet szükséges. Dokumentált CLI-paranccsal is hozhatók létre fiókok, biztonságos jelszóbekéréssel; ez nem váltja ki a kötelező webes regisztrációt.
+- Regisztrációhoz felhasználónév, jelszó és jelszómegerősítés szükséges. E-mail, e-mail-megerősítés és jelszó-visszaállítás nem része az alapváltozatnak.
+- A felhasználónév 3–64 karakteres, ASCII betű/szám/pont/kötőjel/aláhúzás lehet; egyedisége kis-/nagybetűtől független. A jelszó 12–128 karakteres, kötelező karakterösszetétel nélkül; a megerősítésnek egyeznie kell.
+- A regisztráció CSRF-védett és próbálkozáskorlátozott; hibás vagy foglalt névnél érthető hiba jelenik meg, részleges fiók nem jön létre. Sikeres tranzakció után tiszta sessionnel automatikus bejelentkezés történik.
 - A jelszót korszerű, sózott jelszóhashként kell tárolni, bevált könyvtári megoldással. Nyers jelszó, sessioncookie és titkos kulcs nem kerülhet naplóba vagy repositoryba.
 - Sikeres hitelesítés előtt a korábbi sessionállapotot törölni kell; utána a session a felhasználó azonosítóját tartalmazza. Kijelentkezéskor a hitelesítési állapot megszűnik.
 - A felhasználót minden védett kérésnél az adatbázisból kell feloldani; nem elég egy kliens által megadott `user_id` elfogadása.
@@ -93,7 +98,7 @@ A frissítés kezdetben kérésre történjen, rövid, dokumentált érvényess�
 - A filmek és vetítések böngészése maradhat nyilvános. Watchlist hozzáadása, megnyitása, törlése, ürítése és exportja bejelentkezést igényel.
 - Közvetlen védett oldalmegnyitás hitelesítés nélkül bejelentkezési oldalra vezessen; API-hívás megfelelő hitelesítési hibát kapjon. A visszatérési URL csak helyi, ellenőrzött cél lehet.
 - A hibás bejelentkezés általános hibaüzenetet adjon, ne árulja el külön a felhasználónév létezését. A próbálkozások korlátozását és naplózását ki kell alakítani.
-- A cookie éles HTTPS-környezetben `Secure`, minden környezetben `HttpOnly` és megfelelő `SameSite` védelemmel működjön. A session élettartama legyen explicit és dokumentált.
+- A cookie éles HTTPS-környezetben `Secure`, minden környezetben `HttpOnly` és megfelelő `SameSite` védelemmel működjön. A session abszolút élettartama 8 óra, aktivitással nem hosszabbodik.
 - A jelenlegi indulásonként véletlen `SECRET_KEY` helyett stabil, környezetből betöltött kulcs szükséges, azonos értékkel az alkalmazáspéldányok között. Kulcsrotációkor új bejelentkezés válhat szükségessé, de a watchlist nem veszhet el.
 - A session lejárata, a cookie törlése vagy másik eszköz használata után ugyanazzal a fiókkal újra bejelentkezve ugyanaz a watchlist érhető el.
 - A módosító GET-végpontok POST/DELETE jellegű műveletre álljanak át, a felülettel együtt. A bejelentkezést, kijelentkezést és watchlist-módosításokat CSRF-védelemmel kell ellátni.
@@ -125,10 +130,10 @@ Az adatbázisra váltás nem a teljes session megszüntetése és nem pusztán a
 
 - A hozzáadás legyen duplikációmentes; minden művelet kizárólag a bejelentkezett felhasználó saját listájára hasson.
 - A jelenlegi keresés, filmoldal, watchlist és letöltés maradjon használható.
-- Az export az adatbázisban tárolt lista alapján készüljön, a külső API aktuális elérhetőségétől függetlenül.
+- Az export az adatbázisban tárolt lista alapján, memóriából készüljön, a külső API aktuális elérhetőségétől függetlenül.
 - Kérésenként külön exportadat készüljön; a közös `watchlist.ics` fájl miatti párhuzamos felülírást meg kell szüntetni.
 - Az ICS tartalmazzon helyes kezdő- és befejezőidőt, címet, időzónakezelést és stabil eseményazonosítót.
-- Az üres watchlist exportja is legyen előre meghatározott: javasolt érvényes, esemény nélküli naptár.
+- Az üres watchlist exportja érvényes, esemény nélküli naptár legyen.
 
 ## 5. Dokumentálandó felhasználói folyamatok
 
@@ -140,7 +145,7 @@ Minden leírás tartalmazzon előfeltételeket, lépéseket, elvárt eredményt 
 | F2: watchlist és naptárexport | Bejelentkezés, vetítés hozzáadása, lista megnyitása, ICS-letöltés. | A felhasználóhoz kötött, adatbázisban mentett vetítés és annak helyes időpontjai szerepelnek a naptárban. |
 | F3: hibás művelet és javítás | Bejelentkezés után nem létező vetítés hozzáadása, hiba megtekintése, érvényes vetítéssel ismétlés. | Érthető hiba, változatlan korábbi lista, majd sikeres hozzáadás. |
 | F4: külső szolgáltatás kiesése | Bejelentkezett felhasználóval API-hiba előidézése kontrollált tesztkörnyezetben, mentett lista megnyitása/exportja, API helyreállítása. | A mentett lista nem vész el; a friss lekérés hibája látható, helyreállítás után a keresés újra működik. |
-| F5: bejelentkezés és tartós hozzáférés | Hibás, majd helyes bejelentkezés, saját lista megnyitása, kijelentkezés, új kliensből ismételt bejelentkezés. | Hibás jelszóval nincs hozzáférés; kijelentkezés után a lista védett; ugyanazzal a fiókkal a mentett lista újra elérhető. |
+| F5: regisztráció, bejelentkezés és tartós hozzáférés | Hibás, majd érvényes webes regisztráció és automatikus bejelentkezés; vetítés mentése, kijelentkezés; hibás, majd helyes bejelentkezés és új kliensből saját lista megnyitása. | Hibás regisztráció nem hoz létre fiókot; siker után tiszta session és hozzáférés; hibás jelszóval/kijelentkezés után nincs hozzáférés; ugyanazzal a fiókkal a mentett lista újra elérhető. |
 
 F1–F3 teljesíti a legalább három folyamatot és a hibás útvonalat. F4 további integrációs megbízhatóságot bizonyít. Ezek mellett külön üzemeltetési mentési és helyreállítási eljárás is szükséges.
 
@@ -164,7 +169,7 @@ Adatbázis, hálózat és futó HTTP-szerver nélkül, tiszta függvényekkel va
 | U6 | Dátum és játékidő validációja: hibás érték elutasítása az előírt hibával. |
 | U7 | Naptáridőpontok számítása: időzóna, napváltás és óraátállítás. |
 | U8 | API-válasz validációja: hiányzó mező vagy hibás típus ne hozzon létre érvénytelen domainadatot. |
-| U9 | Hitelesítési logika: helyes jelszó elfogadása, hibás jelszó és ismeretlen fiók elutasítása, célzott adattármockkal. |
+| U9 | Fiókvalidáció és hitelesítés: név-/jelszóhatárok és megerősítés; helyes jelszó elfogadása, hibás jelszó és ismeretlen fiók elutasítása, célzott adattármockkal. |
 
 ### 6.2. Integrációs tesztek: 8 eset
 
@@ -179,7 +184,7 @@ Valódi, elkülönített PostgreSQL-adatbázissal és szükség szerint helyi HT
 | I5 | Két külön bejelentkezett felhasználó listájának izolációja és jogosulatlan olvasás/módosítás elutasítása. |
 | I6 | HTTP ICS-export visszaolvasása naptárparserrel: cím, eseményszám, kezdés, befejezés, UID és üres lista. |
 | I7 | Új adatbázis-kapcsolattal visszaolvasott watchlist azonos tartalmú; hibás tranzakció nem hagy félkész adatot. |
-| I8 | Valódi felhasználói rekorddal bejelentkezés/kijelentkezés, védett végpontok hitelesítése és a hiányzó/hibás CSRF-token elutasítása. |
+| I8 | Webes regisztráció valódi adattárral, normalizált névütközés és hibás bemenet elutasítása; automatikus bejelentkezés tiszta sessionnel, kijelentkezés és védett végpontok hitelesítése; hiányzó/hibás CSRF-token és próbálkozási korlát ellenőrzése. |
 
 ### 6.3. Rendszerszintű tesztek: 7 eset
 
@@ -193,7 +198,7 @@ A csomagolt alkalmazással, valódi adatbázissal és HTTP-n keresztül. A felha
 | S4 | Adatmegőrzés az alkalmazás és a PostgreSQL konténerének újraindítása, majd cseréje után, ugyanazzal a volume-mal; új bejelentkezéssel is ugyanaz a saját lista érhető el. |
 | S5 | Mentés visszaállítása külön, üres tesztadatbázisba; a visszaállított felhasználói fiókkal új bejelentkezés után a lista és export helyességének ellenőrzése. |
 | S6 | Ellenőrzött új kiadás, majd korábbi kompatibilis kiadás visszaállítása; verzióazonosító és ugyanazon watchlist ellenőrzése. |
-| S7 | F5: hibás/helyes bejelentkezés, kijelentkezés utáni hozzáférés-elutasítás és új böngészőből ugyanazon fiók listájának elérése. |
+| S7 | F5: hibás/helyes webes regisztráció, siker utáni automatikus bejelentkezés, vetítés mentése; kijelentkezés utáni hozzáférés-elutasítás, hibás/helyes bejelentkezés és új böngészőből ugyanazon fiók listájának elérése. |
 
 Tesztinfrastruktúra-feladatok:
 
@@ -246,7 +251,7 @@ Javasolt sorrend: lint és unit tesztek → migráció és integrációs tesztek
 
 A helyi Compose-környezet az első megvalósítási cél. A tananyaghoz illeszkedő további javaslat helyi Kubernetes-klaszter, deklaratív alkalmazás- és PostgreSQL-telepítéssel, PVC-vel, valamint Argo CD-alapú GitOps-folyamattal.
 
-Ez a technológiai út **javaslat, nem már elkészült vagy kötelezően kiválasztott megoldás**. A végleges eszközválasztást rövid döntési dokumentumban kell rögzíteni. Alternatíva is használható, ha a táblázat képességeit bizonyíthatóan teljesíti.
+Ez a technológiai út **P1-ben kiválasztott, de még nem megvalósított megoldás**: helyi kind Kubernetes, Argo CD, GitHub Actions/GHCR és Prometheus/Grafana; a kind-környezet felépítése verziózott szkripttel és deklaratív konfigurációval történik. A döntési indoklásokat és korlátokat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti. A helyi infrastruktúra-alternatíva elvárt képességeit és reprodukcióját P7-ben igazolni kell.
 
 - Staging és éles jellegű környezet külön konfigurációt, adatbázist és adattárolót kapjon.
 - A migráció kiadási lépés legyen; párhuzamos alkalmazásindítások ne versenyezzenek a séma módosításán.
@@ -294,9 +299,9 @@ A mentés a felhasználói rekordokat és a hozzájuk kötött watchlisteket ál
 
 | Lépés | Függőség | Feladat | Kész, ha… |
 |---|---|---|---|
-| P1 | Nincs | Kiinduló funkciók, tesztparancsok és konfigurációk rögzítése; architektúradöntések. | A jelenlegi sikeres és hibás utak, valamint a céladatmodell visszakereshetők. |
+| P1 | Nincs | Kiinduló funkciók, tesztparancsok és konfigurációk rögzítése; architektúradöntések. | **Kész: 2026-11-06.** [Kiinduló utak, válaszok, céladatmodell és 13 sikeres teszt](p1-kiindulas-es-dontesek.md) visszakereshetők. |
 | P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | Tiszta adatbázis létrehozható, migrálható és kapcsolatváltás után visszaolvasható. |
-| P3 | P2 | Felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | F1–F3 és F5 működik; nincs sessionben tárolt üzleti adat, és a felhasználói listák izoláltak. |
+| P3 | P2 | Webes regisztráció, felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | F1–F3 és F5 működik, regisztráció után automatikus bejelentkezéssel; nincs sessionben tárolt üzleti adat, és a felhasználói listák izoláltak. |
 | P4 | P3 | API-hibakezelés, frissítési állapot, időzóna és párhuzamosan biztonságos ICS-export. | API-hiba nem okoz adatvesztést; exportált időpontok és tartalom ellenőrzöttek. |
 | P5 | P4 | A 24 teszteset teljessé tétele, tiszta környezeti reprodukció és CI. | Mindhárom kategória fut, riportol, és a csomagolt alkalmazás felhasználói útját ellenőrzi. |
 | P6 | P5 | Registry, SBOM, titok- és sérülékenységi kapuk. | A kiadható artifact a tesztelt commitra és digestre visszavezethető. |
@@ -312,7 +317,7 @@ A sorrend belső munkaterv, nem hivatalos részbeadási rend. A megadott követe
 
 - [ ] Korábbi és új munka, külső komponensek és licencek elkülönítése.
 - [ ] Indokolt architektúra, explicit adatmodell és hitelesített felhasználóhoz kötött watchlist.
-- [ ] Bejelentkezés, kijelentkezés, biztonságos jelszóhash és session-/CSRF-védelem.
+- [ ] Webes regisztráció automatikus bejelentkezéssel, bejelentkezés/kijelentkezés, biztonságos jelszóhash és session-/CSRF-védelem.
 - [ ] F1–F3 dokumentált, F4–F5 ellenőrzött.
 - [ ] Kategóriánként 5–10 érdemi teszt és CI-riport.
 - [ ] Tiszta környezetben kipróbált indítás és migráció.
@@ -332,10 +337,10 @@ A korábbi projekt elfogadhatósága, a kategóriánkénti tesztszám és az ada
 
 - A „nem triviális” és „érdemi integráció” értékelési küszöbe; a meglévő API-feldolgozás és ICS-export mellett szóló indoklás dokumentált.
 - A pontozási területeken belüli részpontok és az elfogadott technikai bizonyítékok részletessége.
-- A tiszta reprodukció elvárt platformja és megengedett előfeltételei.
+- A P1-ben kiválasztott Windows 11 + Docker Desktop/WSL2 + Compose v2 + Git reprodukciós platform oktatói elfogadása és későbbi tiszta környezeti ellenőrzése.
 - A választott GitOps-/IaC-alternatíva elvárt képességeinek elfogadása.
 - Az SLO mérési időablaka és a helyreállítási gyakorlat elvárt terhelése.
-- A bejelentkezési session élettartamának, az adatfrissítési időnek és az RTO/RPO-nak a véglegesítése.
-- Szükséges-e nyilvános regisztráció a dokumentált CLI-alapú fióklétrehozás mellett.
+- Az RTO/RPO és mérési terhelés véglegesítése; a session 8 órás abszolút élettartama és a 15 perces adatfrissítési érvényesség P1-ben kiválasztott kezdőérték.
+- A konkrét runtime-/csomagverziók kompatibilitási ellenőrzése és rögzítése P2-ben. A webes regisztráció szükségessége P1-ben eldőlt: kötelező.
 
 A teljes projekt elfogadásához legalább 30 pont szükséges. Ettől független kötelező feltétel a tiszta környezetben történő reprodukció, a valódi hozzáférési titkok hiánya és legalább egy felhasználói folyamat automatizált igazolása. Ez a terv nem garantál pontszámot; a megvalósítás és az ellenőrizhető bizonyítékok alapozzák meg az értékelést.
