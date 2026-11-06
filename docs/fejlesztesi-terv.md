@@ -16,7 +16,9 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **P5 implementálva, konténeres elfogadása függőben 2026. november 6-án:** [24 elfogadási eset, WSGI-csomagolás, CI és mért offline eredmények](p5-tesztek-es-ci.md). P2/P3/P4 valós Docker-sikerét a felhasználó kérésére feltételezzük, nem újramérjük. 172 teszt sikeres, 37 kihagyva, 96,28% alkalmazás-utasításlefedettség; a 9/8/7 kategória pontosan 24 esetként gyűjthető. Nem futott Docker-parancs, konténer, böngésző, adatbázis-szerver vagy image-build. A teljes integrációs/rendszerszintű CI csak külön kézi engedéllyel indítható. P5 teljes elfogadásához a halasztott futások szükségesek.
 
-**P6 implementálva, valódi registry-/scan-ellenőrzése halasztva 2026. november 6-án:** [GHCR, CycloneDX SBOM, Trivy-kapuk, titokkezelés és commit/image/digest összerendelés](p6-artifact-es-biztonsagi-kapuk.md). A korábbi lépések konténeres sikerét a felhasználó kérésére feltételezzük. Publikálás kizárólag kézzel, a főágról, a konténeres ellenőrzések külön engedélyezésével történhet; minden HIGH/CRITICAL találat blokkol, kivétel nélkül. A rendszer ugyanazt a jelöltet teszteli, vizsgálja és publikálja. 225 offline teszt sikeres, 37 kihagyva; az 53 P6 teszt a riportkapu 93,96%-át fedi. Docker-parancs, konténer, böngésző, szerver, image-build, Trivy vagy távoli CI nem futott. P7–P9 továbbra is tervezett munka.
+**P6 implementálva, valódi registry-/scan-ellenőrzése halasztva 2026. november 6-án:** [GHCR, CycloneDX SBOM, Trivy-kapuk, titokkezelés és commit/image/digest összerendelés](p6-artifact-es-biztonsagi-kapuk.md). A korábbi lépések konténeres sikerét a felhasználó kérésére feltételezzük. Publikálás kizárólag kézzel, a főágról, a konténeres ellenőrzések külön engedélyezésével történhet; minden HIGH/CRITICAL találat blokkol, kivétel nélkül. A rendszer ugyanazt a jelöltet teszteli, vizsgálja és publikálja. 225 offline teszt sikeres, 37 kihagyva; az 53 P6 teszt a riportkapu 93,96%-át fedi. Docker-parancs, konténer, böngésző, szerver, image-build, Trivy vagy távoli CI nem futott.
+
+**P7 implementálva, valódi klaszteres elfogadása halasztva 2026. november 6-án:** [kind, elkülönített Kubernetes-környezetek, Argo CD és digestes kiadás/rollback](p7-gitops-es-kornyezetek.md). 42 új P7 eset, 95 sikeres célzott P6/P7 teszt; 96,43% P7 kiadáskezelő-lefedettség. Mindkét aktív overlay tényleges offline Kustomize-renderelése sikeres. Nincs kitalált kezdeti kiadás; Docker-parancs, konténer, klaszter vagy távoli CI nem futott. P8–P9 továbbra is tervezett munka.
 
 Kiinduló források:
 
@@ -262,7 +264,7 @@ Javasolt sorrend: lint és unit tesztek → migráció és integrációs tesztek
 
 A helyi Compose-környezet az első megvalósítási cél. A tananyaghoz illeszkedő további javaslat helyi Kubernetes-klaszter, deklaratív alkalmazás- és PostgreSQL-telepítéssel, PVC-vel, valamint Argo CD-alapú GitOps-folyamattal.
 
-Ez a technológiai út **P1-ben kiválasztott, de még nem megvalósított megoldás**: helyi kind Kubernetes, Argo CD, GitHub Actions/GHCR és Prometheus/Grafana; a kind-környezet felépítése verziózott szkripttel és deklaratív konfigurációval történik. A döntési indoklásokat és korlátokat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md) rögzíti. A helyi infrastruktúra-alternatíva elvárt képességeit és reprodukcióját P7-ben igazolni kell.
+Ez a technológiai út **P1-ben kiválasztott, P7-ben a telepítés/GitOps részén implementált megoldás**: helyi kind Kubernetes, Argo CD és GitHub Actions/GHCR; a kind-környezet felépítése verziózott szkripttel és deklaratív konfigurációval történik. A döntési indoklásokat és korlátokat a [P1-jegyzőkönyv](p1-kiindulas-es-dontesek.md), a megvalósítást és a halasztott valódi reprodukciót a [P7-runbook](p7-gitops-es-kornyezetek.md) rögzíti. A Prometheus/Grafana és a mért helyreállítási bizonyítékok P8 feladatai. A helyi infrastruktúra-alternatíva elvárt képességeinek valódi reprodukciója továbbra sem igazolt.
 
 - Staging és éles jellegű környezet külön konfigurációt, adatbázist és adattárolót kapjon.
 - A migráció kiadási lépés legyen; párhuzamos alkalmazásindítások ne versenyezzenek a séma módosításán.
@@ -316,7 +318,7 @@ A mentés a felhasználói rekordokat és a hozzájuk kötött watchlisteket ál
 | P4 | P3 | API-hibakezelés, frissítési állapot, időzóna és párhuzamosan biztonságos ICS-export. | API-hiba nem okoz adatvesztést; exportált időpontok és tartalom ellenőrzöttek. |
 | P5 | P4 | A 24 teszteset teljessé tétele, tiszta környezeti reprodukció és CI. | Mindhárom kategória fut, riportol, és a csomagolt alkalmazás felhasználói útját ellenőrzi. |
 | P6 | P5 | Registry, SBOM, titok- és sérülékenységi kapuk. | A kiadható artifact a tesztelt commitra és digestre visszavezethető. |
-| P7 | P6 | Deklaratív telepítés, környezetszeparáció, CD/GitOps és környezetfelépítés. | Git-változásból automatizált kiadás és kompatibilis rollback igazolható. |
+| P7 | P6 | Deklaratív telepítés, környezetszeparáció, CD/GitOps és környezetfelépítés. | **Implementálva, offline ellenőrizve:** kind/Argo CD, külön staging/production PostgreSQL/PVC, P6-artifactból digestes előléptetés és azonos sémájú Git-rollback. 42 új P7 teszt; 95 sikeres célzott P6/P7 eset. [P7 runbook és korlátok](p7-gitops-es-kornyezetek.md). Valódi klaszter/szinkron/kiadás/rollback külön engedélyezésig halasztva. |
 | P8 | P7 | Dashboard, SLI/SLO, mentési ütemezés és helyreállítási bizonyítékok lezárása. | Mért jelzések, adatmegőrzés és kipróbált visszaállítás rendelkezésre áll. |
 | P9 | P8 | README, architektúra, runbook, bizonyítékok és AI-dokumentáció véglegesítése. | A beadás külső segítség és kézi emlékezet nélkül reprodukálható és értékelhető. |
 

@@ -52,6 +52,8 @@ jobs:
           echo "This job proves only offline behavior. I1-I8 and S1-S7 require a manual run with run_container_checks=true; skipped jobs are not acceptance evidence." >> "$GITHUB_STEP_SUMMARY"
       - name: Lint
         run: python -m flake8 app.py pycin pycinwa tests scripts setup.py
+      - name: Offline GitOps desired-state validation (no cluster)
+        run: python -m scripts.p7_release check
       - name: U1-U9 acceptance
         run: |
           python -m pytest tests/acceptance/test_unit.py -q -p no:cacheprovider --junitxml=reports/unit.xml

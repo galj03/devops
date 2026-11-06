@@ -1,6 +1,7 @@
 """Fail closed on P6 scan evidence and bind tested image, commit, SBOM and registry digest."""
 
 import argparse
+import ast
 import hashlib
 import json
 import re
@@ -18,6 +19,27 @@ EVIDENCE = (
     "source/source-vulnerabilities.json", "source/source-secrets.json",
     "image-inspect.json", "image-vulnerabilities.json", "sbom.cdx.json",
 )
+
+
+def schema_contract() -> dict:
+    directory = Path(__file__).resolve().parents[1] / "migrations" / "versions"
+    revisions = {}
+    hashes = {}
+    for path in sorted(directory.glob("*.py")):
+        assignments = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in ast.parse(path.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) and node.targets[0].id in {"revision", "down_revision"}
+        }
+        revision = assignments["revision"]
+        if not isinstance(revision, str) or revision in revisions:
+            raise ValueError("Invalid or duplicate migration revision.")
+        revisions[revision] = assignments["down_revision"]
+        hashes[path.name] = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    heads = set(revisions) - set(revisions.values())
+    if len(heads) != 1:
+        raise ValueError("A single migration head is required.")
+    return {"revision": heads.pop(), "migrations_sha256": hashes}
 
 
 def object_value(value: object) -> dict:
@@ -162,6 +184,7 @@ def release_manifest(directory: Path, commit: str, image: str, run_url: str, rep
         "scanner_version": TRIVY_VERSION,
         "policy": {"blocking_severities": sorted(BLOCKING), "ignore_unfixed": False, "exceptions": []},
         "acceptance": {"unit": 9, "integration": 8, "system": 7},
+        "schema": schema_contract(),
         "evidence_sha256": {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in files},
     }
 

@@ -74,6 +74,12 @@ meg közöttük a kapcsolatot. A tag újrafuttatáskor átírható: **telepíté
 `release.json` digestes referenciája az irányadó**, nem a SHA-tag feloldása.
 P7/CD ezt az artifactot használja, és nem építhet új image-et.
 
+P7-től a manifest `schema` mezője a migrációs headet és a verziózott migrációk
+CRLF/LF-normalizált SHA-256 hashét is tartalmazza. Ez az azonos sémájú kiadás és
+rollback szerződése; régebbi, ilyen mező nélküli artifacthoz új P6 futás kell.
+A P7 a teljes archivált artifactot újraellenőrzi, nem csak a JSON digestjét olvassa.
+Lásd a [P7 telepítési és visszaállítási eljárást](p7-gitops-es-kornyezetek.md).
+
 A workflow commitazonosítós artifactjai:
 
 | Artifact | Tartalom |

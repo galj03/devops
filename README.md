@@ -20,6 +20,8 @@ P5 adds **9 unit + 8 integration + 7 browser/system acceptance cases**, strict J
 
 P6 implements **manual, default-branch-only GHCR publication**, pinned Trivy dependency/image/secret gates, CycloneDX SBOM and commit → tested image ID → registry digest evidence. All HIGH/CRITICAL vulnerabilities block, including unfixed findings; there are no exceptions. The system tests consume the exact candidate later published, without rebuilding it. Current verification: **225 offline tests passed, 37 skipped; 53 P6 tests with 93.96% release-gate statement coverage**. Previous container checks are assumed successful at the user's request, not newly measured. No Docker command, container, build, Trivy scan or remote CI was run for P6; real scan/SBOM/registry acceptance remains deferred. See [P6 policy, secret handling and deferred release procedure (Hungarian)](docs/p6-artifact-es-biztonsagi-kapuk.md).
 
+P7 implements **isolated kind/Kubernetes staging and production**, retained PostgreSQL PVCs, scoped Argo CD auto-sync/self-heal, ordered migration/version-check hooks, and offline promotion/compatible rollback of the exact published P6 digest. Publication remains manual; production promotion requires separate confirmation and the exact staging release. Initial overlays intentionally contain no fabricated application release. **42 new offline P7 tests passed; the combined P6/P7 run passed 95 tests with 96.43% P7 release-tool statement coverage**, including actual local Kustomize rendering. No Docker command, container, cluster, server or remote CI was run. Real cluster/GitOps/rollback acceptance remains deferred. See [P7 architecture, secrets, reproduction and rollback runbook (Hungarian)](docs/p7-gitops-es-kornyezetek.md).
+
 ## Initialization
 
 The repository can be cloned via the following command:
@@ -65,7 +67,7 @@ $env:P6_APP_VERSION = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-With these explicit offline settings, **225 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
+With these explicit offline settings, **267 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P7 additionally renders both active Kubernetes overlays using local `kubectl kustomize` when kubectl is available, without contacting a cluster. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
 
 Run the P5 unit acceptance/report gate without services:
 

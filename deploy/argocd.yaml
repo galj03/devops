@@ -1,0 +1,80 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: pycinwa
+  namespace: argocd
+spec:
+  description: Local isolated Pycinwa environments; no cluster-scoped application resources
+  sourceRepos:
+    - https://github.com/galj03/devops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: pycinwa-staging
+    - server: https://kubernetes.default.svc
+      namespace: pycinwa-production
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: apps
+      kind: StatefulSet
+    - group: apps
+      kind: Deployment
+    - group: batch
+      kind: Job
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pycinwa-staging
+  namespace: argocd
+spec:
+  project: pycinwa
+  source:
+    repoURL: https://github.com/galj03/devops.git
+    targetRevision: main
+    path: deploy/environments/staging
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pycinwa-staging
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pycinwa-production
+  namespace: argocd
+spec:
+  project: pycinwa
+  source:
+    repoURL: https://github.com/galj03/devops.git
+    targetRevision: main
+    path: deploy/environments/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pycinwa-production
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - PruneLast=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m
