@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+
+    <link rel="icon" href="/static/images/main_icon.png">
+    <link rel="stylesheet" href="/static/styles/tables.css">
+    <link rel="stylesheet" href="/static/styles/forms.css">
+    <link rel="stylesheet" href="/static/styles/common.css">
+    {% block css %} {% endblock %}
+
+    <title>{% block title %} {% endblock %}</title>
+</head>
+<body>
+<header>
+    <nav>
+        <div class="general">
+            <div class="logo">
+                <img src="../static/images/cinema-logo.jpg" alt="Cinema logo">
+                <h1>Cinema City Watcher</h1>
+            </div>
+        </div>
+
+        <ul>
+            <li><a href="/">Main page</a></li>
+            <li><a href="/event-planner">Event planner</a></li>
+            <li><a href="/show-movies">Movies</a></li>
+        </ul>
+    </nav>
+</header>
+
+<main>
+    {% block content %} {% endblock %}
+</main>
+
+</body>
+</html>
