@@ -2,7 +2,7 @@
 
 ## A web program to comfortably view and export events from the Hungarian Cinema City.
 
-### This project was made as a mandatory assignment on the Advanced Python course at the University of Szeged.
+### This project is being made as a mandatory assignment on the Cloud and DevOps course at the University of Szeged. The work is still in progress, and the functionalities may change during development.
 
 ## Development plan
 
