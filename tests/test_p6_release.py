@@ -333,3 +333,27 @@ def test_database_images_use_pinned_postgres_19_alpine():
         "deploy/base/database.yaml",
     ):
         assert expected_image in (ROOT / filename).read_text(encoding="utf-8")
+
+
+def test_p5_services_publish_dynamic_loopback_ports():
+    compose = yaml.safe_load((ROOT / "compose.p5.yaml").read_text(encoding="utf-8"))
+    expected_ports = {
+        "app": {
+            "target": 8000,
+            "published": "${P5_APP_PORT:?Test app port required}",
+            "host_ip": "127.0.0.1",
+        },
+        "api": {
+            "target": 8080,
+            "published": "${P5_API_PORT:?Test API port required}",
+            "host_ip": "127.0.0.1",
+        },
+    }
+    for service, port in expected_ports.items():
+        assert compose["services"][service]["ports"] == [port]
+    assert compose["services"]["app"]["networks"] == ["host-access", "test"]
+    assert compose["services"]["api"]["networks"] == ["host-access", "test"]
+    assert compose["networks"]["test"]["internal"] is True
+    assert compose["networks"]["host-access"]["driver_opts"][
+        "com.docker.network.bridge.enable_ip_masquerade"
+    ] == "false"

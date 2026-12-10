@@ -15,7 +15,7 @@ def payload(day: str) -> dict:
              "videoLink": None, "posterLink": None, "attributeIds": []},
         ],
         "events": [
-            {"id": "p5-" + name, "filmId": "p5-" + name,
+            {"id": "p5-" + day + "-" + name, "filmId": "p5-" + name,
              "eventDateTime": day + "T18:00:00", "soldOut": False,
              "bookingLink": "https://example.invalid/booking", "attributeIds": []}
             for name in ("short", "long")
