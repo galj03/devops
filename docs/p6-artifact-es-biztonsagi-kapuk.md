@@ -9,8 +9,29 @@ előfeltételként feltételezzük. Ez nem új mérés, és nem módosítja a t�
 jegyzőkönyveket. A későbbi kiadási pipeline nem helyettesíti feltételezéssel a kapukat:
 az adott kiadás összes ellenőrzését ténylegesen újra lefuttatja.
 
-Ebben a munkában nem futott Docker-parancs, konténer, adatbázis-szerver, böngésző,
-image-build, Trivy-vizsgálat vagy távoli CI. Nem telepítettünk új függőséget.
+### Aktuális Alpine-image ellenőrzés (2026. december 10.)
+
+Az alkalmazás és tooling image Python 3.12.13 Alpine-on, a PostgreSQL `19-alpine`
+image-en fut; mindhárom alapkép digesttel rögzített. A P2 Compose-ellenőrzés
+**298 teszttel sikeres, 9 kihagyással**, és a runtime PostgreSQL 19 mellett
+HTTP 200 readiness választ adott.
+
+Trivy 0.76.2-vel, a 2026-12-10-i adatbázissal kapott image-eredmények:
+
+| Image | CRITICAL | HIGH |
+|---|---:|---:|
+| Alkalmazás (`pycinwa:local`) | 0 | 0 |
+| Tooling (`pycinwa-p2:alpine`) | 0 | 0 |
+| PostgreSQL 19 Alpine | 1 | 25 |
+
+A PostgreSQL image mind a 26 HIGH/CRITICAL találatát a Trivy a
+`usr/local/bin/gosu` Go standard library csomagjához rendelte. A jelenlegi P6
+release scan az alkalmazás-jelöltet vizsgálja; ez a külön adatbázis-image
+eredmény nem része a P6 kapunak.
+
+A 2026. november 6-i P6 implementáció idején nem futott Docker-parancs, konténer,
+adatbázis-szerver, böngésző, image-build, Trivy-vizsgálat vagy távoli CI. Nem
+telepítettünk új függőséget abban a munkamenetben.
 Nyilvános upstream forrásból ellenőriztük a Trivy kiadását, Linux-binárisának
 ellenőrzőösszegét és a JSON/SBOM-adatmodell érintett mezőit.
 A YAML-konfigurációk offline tesztjéhez a már meglévő PyYAML 6.0.3 közvetlen
@@ -44,6 +65,8 @@ A [CI workflow](../.github/workflows/ci.yaml) sorrendje:
 4. **System:** pull requestnél az integráció sikerét követően automatikusan,
    kézi futtatásnál ugyanezen kifejezett engedély után
    épül egyetlen Linux amd64 kiadásjelölt, `APP_VERSION=<teljes commit SHA>` értékkel.
+   A digesttel rögzített Python-alapkép építéskor megkapja az elérhető Debian
+   biztonsági frissítéseket, ezután települnek a hash-lockolt Python-függőségek.
    Az image-et a helyi, tartalomcímzett konfigurációazonosítója alapján vizsgáljuk.
    A sérülékenységi riportnak OS- és Python-csomagokat is tartalmaznia kell.
    Az SBOM-nak ugyanazt az image ID-t és a runtime Python-komponenseket kell azonosítania.

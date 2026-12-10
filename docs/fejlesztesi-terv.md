@@ -313,7 +313,7 @@ A mentés a felhasználói rekordokat és a hozzájuk kötött watchlisteket ál
 | Lépés | Függőség | Feladat | Kész, ha… |
 |---|---|---|---|
 | P1 | Nincs | Kiinduló funkciók, tesztparancsok és konfigurációk rögzítése; architektúradöntések. | **Kész: 2026-11-06.** [Kiinduló utak, válaszok, céladatmodell és 13 sikeres teszt](p1-kiindulas-es-dontesek.md) visszakereshetők. |
-| P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | **Megvalósítva, natívan ellenőrizve:** tiszta PostgreSQL 18.2 migrálható, új kapcsolattal és újraindítás után visszaolvasható; 23 teszt sikeres. [P2-bizonyíték](p2-adatbazis-es-ellenorzes.md). A Compose futási/volume-/konténercsere-ellenőrzése felhasználói kérésre függőben. |
+| P2 | P1 | PostgreSQL, Compose-volume, adatmodell és migrációk. | **Megvalósítva és konténerben ellenőrizve:** a korábbi natív PostgreSQL 18.2 mérés 23 tesztje sikeres; a 2026-12-10-i PostgreSQL 19 Alpine Compose-ellenőrzés **298 passed, 9 skipped**, a migráció, readiness és volume-/konténercsere-megőrzés sikeres. [P2-bizonyíték](p2-adatbazis-es-ellenorzes.md). |
 | P3 | P2 | Webes regisztráció, felhasználói fiókok, bejelentkezési session, watchlist-végpontok és felület adatbázisra állítása. | **Megvalósítva, offline ellenőrizve:** F1–F3 és F5 route-szerződését mockolt adatbázis-I/O-val teszteltük; nincs sessionben üzleti adat, a listák izoláltak. [P3-bizonyíték és korlátok](p3-hitelesites-es-watchlist.md). A 8 új valódi P3 PostgreSQL-teszt és a konténeres próba függőben. |
 | P4 | P3 | API-hibakezelés, frissítési állapot, időzóna és párhuzamosan biztonságos ICS-export. | API-hiba nem okoz adatvesztést; exportált időpontok és tartalom ellenőrzöttek. |
 | P5 | P4 | A 24 teszteset teljessé tétele, tiszta környezeti reprodukció és CI. | Mindhárom kategória fut, riportol, és a csomagolt alkalmazás felhasználói útját ellenőrzi. |
@@ -354,6 +354,6 @@ A korábbi projekt elfogadhatósága, a kategóriánkénti tesztszám és az ada
 - A választott GitOps-/IaC-alternatíva elvárt képességeinek elfogadása.
 - Az SLO mérési időablaka és a helyreállítási gyakorlat elvárt terhelése.
 - Az RTO/RPO és mérési terhelés véglegesítése; a session 8 órás abszolút élettartama és a 15 perces adatfrissítési érvényesség P1-ben kiválasztott kezdőérték.
-- P2-ben Python 3.12.10 és natív PostgreSQL 18.2 mellett sikeres a kompatibilitási ellenőrzés; a közvetlen és tranzitív Python-függőségek hash-sel rögzítettek. A Linux-konténeres futás és a PostgreSQL-image digestjének ellenőrzése még hiányzik. A webes regisztráció szükségessége P1-ben eldőlt: kötelező.
+- P2-ben a natív kompatibilitási ellenőrzés Python 3.12.10 és PostgreSQL 18.2 mellett, a friss Compose-ellenőrzés Python 3.12.13 Alpine és PostgreSQL 19 Alpine mellett sikeres; a PostgreSQL-image digest rögzített. A webes regisztráció szükségessége P1-ben eldőlt: kötelező.
 
 A teljes projekt elfogadásához legalább 30 pont szükséges. Ettől független kötelező feltétel a tiszta környezetben történő reprodukció, a valódi hozzáférési titkok hiánya és legalább egy felhasználói folyamat automatizált igazolása. Ez a terv nem garantál pontszámot; a megvalósítás és az ellenőrizhető bizonyítékok alapozzák meg az értékelést.

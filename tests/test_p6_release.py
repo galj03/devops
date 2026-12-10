@@ -312,3 +312,24 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     installation = installer["runs"]["steps"][0]
     assert installation["shell"] == "bash" and f"/v{TRIVY_VERSION}/" in installation["run"]
     assert "sha256sum --check" in installation["run"]
+
+
+def test_python_images_use_pinned_alpine_bases():
+    expected_base = (
+        "FROM python:3.12.13-alpine@sha256:"
+        "6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df"
+    )
+    for dockerfile in ("Dockerfile", "Dockerfile.p2"):
+        assert (ROOT / dockerfile).read_text(encoding="utf-8").startswith(expected_base)
+
+
+def test_database_images_use_pinned_postgres_19_alpine():
+    expected_image = (
+        "postgres:19-alpine@sha256:"
+        "5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa"
+    )
+    for filename in (
+        "compose.yaml", "compose.p5.yaml", ".github/workflows/ci.yaml",
+        "deploy/base/database.yaml",
+    ):
+        assert expected_image in (ROOT / filename).read_text(encoding="utf-8")
