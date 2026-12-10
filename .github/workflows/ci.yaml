@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  offline:
+  unit:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -47,33 +47,65 @@ jobs:
           python-version: "3.12.10"
       - name: Hash-locked test dependencies
         run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: U1-U9 acceptance
+        run: |
+          mkdir -p reports
+          python -m pytest tests/acceptance/test_unit.py -q -p no:cacheprovider --junitxml=reports/unit.xml
+          python -m scripts.check_p5_report unit reports/unit.xml >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pycinwa-unit-${{ github.sha }}
+          path: reports/unit.xml
+          if-no-files-found: error
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Lint
+        run: python -m flake8 app.py pycin pycinwa tests scripts setup.py
+
+  offline-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TEST_DATABASE_URL: ""
+      P5_RUN_CONTAINERS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Offline GitOps desired-state validation (no cluster)
+        run: python -m scripts.p7_release check
       - name: Verification scope
         run: |
           echo "Pull requests run I1-I8 and S1-S7 automatically. Pushes prove only offline behavior; manual runs require run_container_checks=true for container checks. Skipped jobs are not acceptance evidence." >> "$GITHUB_STEP_SUMMARY"
-      - name: Lint
-        run: python -m flake8 app.py pycin pycinwa tests scripts setup.py
-      - name: Offline GitOps desired-state validation (no cluster)
-        run: python -m scripts.p7_release check
-      - name: U1-U9 acceptance
-        run: |
-          python -m pytest tests/acceptance/test_unit.py -q -p no:cacheprovider --junitxml=reports/unit.xml
-          python -m scripts.check_p5_report unit reports/unit.xml >> "$GITHUB_STEP_SUMMARY"
       - name: Offline regressions and coverage
-        run: >-
-          python -m pytest tests --ignore=tests/acceptance --ignore=tests/test_database.py
-          --ignore=tests/test_web_database.py -q -p no:cacheprovider
-          --cov=app --cov=pycin --cov=pycinwa --cov-report=xml:reports/coverage.xml
-          --cov-report=term --cov-fail-under=50 --junitxml=reports/regression.xml
+        run: |
+          mkdir -p reports
+          python -m pytest tests --ignore=tests/acceptance --ignore=tests/test_database.py \
+            --ignore=tests/test_web_database.py -q -p no:cacheprovider \
+            --cov=app --cov=pycin --cov=pycinwa --cov-report=xml:reports/coverage.xml \
+            --cov-report=term --cov-fail-under=50 --junitxml=reports/regression.xml
       - name: Upload offline evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pycinwa-offline-${{ github.sha }}
-          path: reports/
+          name: pycinwa-offline-regression-${{ github.sha }}
+          path: |
+            reports/coverage.xml
+            reports/regression.xml
           if-no-files-found: error
 
   source-security:
-    needs: offline
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -99,9 +131,89 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  build-image:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
+    needs: [unit, lint, offline-regression, source-security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      source_sha: ${{ steps.build.outputs.source_sha }}
+      image_id: ${{ steps.build.outputs.image_id }}
+      digest: ${{ steps.build.outputs.digest }}
+    env:
+      CANDIDATE_TAG: pycinwa-candidate:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and identify the release candidate
+        id: build
+        run: |
+          mkdir -p reports
+          docker buildx build --load --metadata-file reports/build-metadata.json \
+            --tag "$CANDIDATE_TAG" --build-arg "APP_VERSION=$GITHUB_SHA" .
+          docker image inspect "$CANDIDATE_TAG" > reports/image-inspect.json
+          docker save --output reports/candidate-image.tar "$CANDIDATE_TAG"
+          IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$CANDIDATE_TAG")
+          DIGEST=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' reports/build-metadata.json)
+          [[ "$IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "source_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "image_id=$IMAGE_ID" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "$DIGEST" > reports/image-digest.txt
+          echo "Built image for commit $GITHUB_SHA: image ID $IMAGE_ID, digest $DIGEST." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pycinwa-candidate-${{ github.sha }}
+          path: |
+            reports/build-metadata.json
+            reports/candidate-image.tar
+            reports/image-digest.txt
+            reports/image-inspect.json
+          if-no-files-found: error
+          retention-days: 90
+
+  image-security:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
+    needs: [unit, lint, offline-regression, source-security, build-image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CANDIDATE_TAG: pycinwa-candidate:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - uses: ./.github/actions/setup-trivy
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-candidate-${{ github.sha }}
+          path: reports
+      - name: Scan the exact built candidate and generate its SBOM
+        env:
+          P6_IMAGE: ${{ needs.build-image.outputs.image_id }}
+          EXPECTED_IMAGE: ${{ needs.build-image.outputs.image_id }}
+        run: |
+          docker load --input reports/candidate-image.tar
+          ACTUAL_IMAGE=$(docker image inspect --format '{{.Id}}' "$CANDIDATE_TAG")
+          test "$ACTUAL_IMAGE" = "$EXPECTED_IMAGE"
+          trivy image --image-src docker --scanners vuln --format json \
+            --output reports/image-vulnerabilities.json "$P6_IMAGE"
+          trivy image --image-src docker --format cyclonedx --output reports/sbom.cdx.json "$P6_IMAGE"
+          python -m scripts.check_p6_release image reports/image-vulnerabilities.json reports/sbom.cdx.json --image "$P6_IMAGE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pycinwa-image-security-${{ github.sha }}
+          path: |
+            reports/image-vulnerabilities.json
+            reports/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+
   integration:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
-    needs: [offline, source-security]
+    needs: [unit, lint, offline-regression, source-security, build-image, image-security]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -126,6 +238,7 @@ jobs:
       - run: python -m pip install --require-hashes -r requirements-dev.txt
       - name: I1-I8 acceptance
         run: |
+          mkdir -p reports
           python -m pytest tests/acceptance/test_integration.py -q -p no:cacheprovider --junitxml=reports/integration.xml
           python -m scripts.check_p5_report integration reports/integration.xml >> "$GITHUB_STEP_SUMMARY"
       - name: PostgreSQL regressions
@@ -158,36 +271,43 @@ jobs:
           python-version: "3.12.10"
       - run: python -m pip install --require-hashes -r requirements-dev.txt -r requirements-browser.txt
       - run: python -m playwright install --with-deps chromium
-      - name: Install checksum-pinned native Trivy
-        uses: ./.github/actions/setup-trivy
-      - name: Build the release candidate once
-        run: |
-          mkdir -p reports
-          docker build --tag "$CANDIDATE_TAG" --build-arg "APP_VERSION=$GITHUB_SHA" .
-          docker image inspect "$CANDIDATE_TAG" > reports/image-inspect.json
-          echo "P6_IMAGE=$(docker image inspect --format '{{.Id}}' "$CANDIDATE_TAG")" >> "$GITHUB_ENV"
-      - name: Inspect the exact candidate and generate its SBOM
-        run: |
-          trivy image --image-src docker --scanners vuln --format json \
-            --output reports/image-vulnerabilities.json "$P6_IMAGE"
-          trivy image --image-src docker --format cyclonedx --output reports/sbom.cdx.json "$P6_IMAGE"
-          python -m scripts.check_p6_release image reports/image-vulnerabilities.json reports/sbom.cdx.json --image "$P6_IMAGE"
-      - name: S1-S7 packaged browser acceptance
-        run: |
-          python -m pytest tests/acceptance/system -q -p no:cacheprovider --junitxml=reports/system.xml
-          python -m scripts.check_p5_report system reports/system.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v4
         with:
-          name: pycinwa-offline-${{ github.sha }}
+          name: pycinwa-candidate-${{ github.sha }}
+          path: reports
+      - name: Load the exact built candidate
+        run: |
+          mkdir -p reports
+          docker load --input reports/candidate-image.tar
+          EXPECTED_IMAGE=$(python -c 'import json; print(json.load(open("reports/image-inspect.json"))[0]["Id"])')
+          ACTUAL_IMAGE=$(docker image inspect --format '{{.Id}}' "$CANDIDATE_TAG")
+          test "$ACTUAL_IMAGE" = "$EXPECTED_IMAGE"
+          echo "P6_IMAGE=$ACTUAL_IMAGE" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-unit-${{ github.sha }}
           path: reports/offline
       - uses: actions/download-artifact@v4
         with:
-          name: pycinwa-integration-${{ github.sha }}
-          path: reports/integration
+          name: pycinwa-offline-regression-${{ github.sha }}
+          path: reports/offline
       - uses: actions/download-artifact@v4
         with:
           name: pycinwa-source-security-${{ github.sha }}
           path: reports/source
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-image-security-${{ github.sha }}
+          path: reports
+      - uses: actions/download-artifact@v4
+        with:
+          name: pycinwa-integration-${{ github.sha }}
+          path: reports/integration
+      - name: S1-S7 packaged browser acceptance
+        run: |
+          mkdir -p reports
+          python -m pytest tests/acceptance/system -q -p no:cacheprovider --junitxml=reports/system.xml
+          python -m scripts.check_p5_report system reports/system.xml >> "$GITHUB_STEP_SUMMARY"
       - name: Validate complete candidate evidence
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

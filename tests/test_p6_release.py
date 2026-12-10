@@ -286,26 +286,36 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     expected_condition = "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)"
     assert jobs["integration"]["if"] == expected_condition
     assert jobs["system"]["if"] == expected_condition
-    assert jobs["integration"]["needs"] == ["offline", "source-security"]
+    first_round = ["unit", "lint", "offline-regression", "source-security"]
+    assert jobs["build-image"]["needs"] == first_round
+    assert jobs["image-security"]["needs"] == first_round + ["build-image"]
+    assert jobs["integration"]["needs"] == first_round + ["build-image", "image-security"]
     assert jobs["system"]["needs"] == "integration"
+    assert set(jobs["build-image"]["outputs"]) == {"source_sha", "image_id", "digest"}
+    for job in first_round:
+        assert "needs" not in jobs[job]
+    build = next(step for step in jobs["build-image"]["steps"] if step.get("name") == "Build and identify the release candidate")
+    assert "--metadata-file reports/build-metadata.json" in build["run"]
+    assert "docker save --output reports/candidate-image.tar" in build["run"]
     steps = jobs["system"]["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["persist-credentials"] == "false"
     names = [step.get("name") for step in steps]
     expected_order = [
-        "Build the release candidate once", "Inspect the exact candidate and generate its SBOM",
-        "S1-S7 packaged browser acceptance", "Validate complete candidate evidence", "Publish only the tested candidate",
+        "Load the exact built candidate", "S1-S7 packaged browser acceptance",
+        "Validate complete candidate evidence", "Publish only the tested candidate",
     ]
     assert [names.index(name) for name in expected_order] == sorted(names.index(name) for name in expected_order)
     publish = steps[names.index("Publish only the tested candidate")]
     assert publish["if"] == "inputs.publish_release" and "docker build " not in publish["run"]
     assert 'docker tag "$P6_IMAGE"' in publish["run"] and '"$IMAGE:sha-$GITHUB_SHA"' in publish["run"]
-    preflight = next(step for step in jobs["offline"]["steps"] if step.get("name") == "Validate release request")
+    preflight = next(step for step in jobs["unit"]["steps"] if step.get("name") == "Validate release request")
     assert "github.event.repository.default_branch" in preflight["env"]["DEFAULT_BRANCH"]
     assert '"$GITHUB_REF" != "$DEFAULT_BRANCH"' in preflight["run"] and '"$CONTAINERS" != "true"' in preflight["run"]
     assert workflow["permissions"] == {"contents": "read"}
-    for job in ("offline", "source-security", "integration"):
+    for job in ("unit", "lint", "offline-regression", "source-security", "build-image", "image-security", "integration"):
         assert "packages" not in jobs[job].get("permissions", {})
+    assert jobs["image-security"]["steps"][3]["with"]["name"] == "pycinwa-candidate-${{ github.sha }}"
     assert yaml.safe_load((ROOT / "trivy.yaml").read_text())["ignore-unfixed"] is False
     installer = yaml.load((ROOT / ".github/actions/setup-trivy/action.yaml").read_text(), Loader=yaml.BaseLoader)
     assert installer["runs"]["using"] == "composite"
