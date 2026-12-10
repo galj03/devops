@@ -103,7 +103,9 @@ def test_secret_gate_publishes_only_count(tmp_path, has_secret):
     vulnerabilities, secrets, summary = [tmp_path / name for name in ("vulns.json", "raw.json", "safe.json")]
     write_json(vulnerabilities, scan())
     report = scan()
-    report["Results"] = [{"Class": "secret", "Secrets": [{"Severity": "LOW", "Match": "private-synthetic-value", "Code": "never-upload"}]}] if has_secret else []
+    report["Results"][0].pop("Vulnerabilities")
+    if has_secret:
+        report["Results"].append({"Class": "secret", "Secrets": [{"Severity": "LOW", "Match": "private-synthetic-value", "Code": "never-upload"}]})
     write_json(secrets, report)
     if has_secret:
         with pytest.raises(ValueError, match="1 finding"):

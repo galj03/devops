@@ -109,6 +109,8 @@ Ezt most nem futtattuk. A [Trivy-konfiguráció](../trivy.yaml) nem enged
 Az eszközverzióhoz a riportkapu is ragaszkodik.
 A repository gyökerének `trivy fs` riportja `ArtifactType=repository` értéket kap;
 a forráskapu ezt az értéket várja, helyi futtatáskor is.
+Titokkereséskor a Trivy emellett `lang-pkgs` leltársort is adhat; ez csak
+sérülékenységi mező nélkül fogadható el, és nem helyettesíti a `Secrets` találatok ellenőrzését.
 
 A sérülékenységi riport minden súlyosságot megőriz; a saját kapu HIGH/CRITICAL
 szinten blokkol. Fel nem ismert súlyosság, hibás/hiányzó JSON, hiányzó csomagleltár,

@@ -95,7 +95,7 @@ def check_vulnerabilities(report: dict, artifact_type: str) -> None:
 def check_source(vulnerabilities: Path, secrets: Path, summary: Path) -> None:
     report = object_value(read_json(secrets))
     results = scan_results(report, "repository")
-    if any(result.get("Class") != "secret" for result in results):
+    if any(result.get("Class") not in {"secret", "lang-pkgs"} or "Vulnerabilities" in result for result in results):
         raise ValueError("Secret evidence contains results from a different scanner.")
     findings = [
         finding for result in results
