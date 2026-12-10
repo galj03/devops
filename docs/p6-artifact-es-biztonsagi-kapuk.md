@@ -107,6 +107,8 @@ natív Linux amd64 binárist tölt le, repositoryban rögzített SHA-256 ellenő
 Ezt most nem futtattuk. A [Trivy-konfiguráció](../trivy.yaml) nem enged
 `.trivyignore` fájlt és nem szűri ki a javítás nélküli találatokat.
 Az eszközverzióhoz a riportkapu is ragaszkodik.
+A repository gyökerének `trivy fs` riportja `ArtifactType=repository` értéket kap;
+a forráskapu ezt az értéket várja, helyi futtatáskor is.
 
 A sérülékenységi riport minden súlyosságot megőriz; a saját kapu HIGH/CRITICAL
 szinten blokkol. Fel nem ismert súlyosság, hibás/hiányzó JSON, hiányzó csomagleltár,

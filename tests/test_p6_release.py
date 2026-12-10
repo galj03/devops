@@ -20,7 +20,7 @@ RUN_URL = "https://github.com/galj03/devops/actions/runs/123"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def scan(artifact_type="filesystem", findings=None):
+def scan(artifact_type="repository", findings=None):
     results = [{
         "Target": "requirements.txt", "Class": "lang-pkgs",
         "Packages": [{"Name": "Flask"}, {"Name": "SQLAlchemy"}],
@@ -67,35 +67,35 @@ def evidence(tmp_path):
 
 @pytest.mark.parametrize("severity", ["UNKNOWN", "LOW", "MEDIUM"])
 def test_lower_severities_do_not_block(severity):
-    check_vulnerabilities(scan(findings=[{"Severity": severity}]), "filesystem")
+    check_vulnerabilities(scan(findings=[{"Severity": severity}]), "repository")
 
 
 @pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
 @pytest.mark.parametrize("fixed_version", ["", "2.0"])
 def test_high_critical_block_even_without_a_fix(severity, fixed_version):
     with pytest.raises(ValueError, match="even without a fix"):
-        check_vulnerabilities(scan(findings=[{"Severity": severity, "FixedVersion": fixed_version}]), "filesystem")
+        check_vulnerabilities(scan(findings=[{"Severity": severity, "FixedVersion": fixed_version}]), "repository")
 
 
 @pytest.mark.parametrize("change", [
-    {"SchemaVersion": 1}, {"Trivy": {}}, {"ArtifactType": "container_image"}, {"Results": []},
+    {"SchemaVersion": 1}, {"Trivy": {}}, {"ArtifactType": "filesystem"}, {"ArtifactType": "container_image"}, {"Results": []},
     {"Results": None}, {"Results": [{}]}, {"Results": [{"Packages": "invalid"}]},
 ])
 def test_invalid_or_empty_scan_is_not_a_success(change):
     report = scan()
     report.update(change)
     with pytest.raises(ValueError):
-        check_vulnerabilities(report, "filesystem")
+        check_vulnerabilities(report, "repository")
 
 
 def test_missing_severity_and_suppressed_findings_fail():
     for report in (scan(findings=[{}]), scan(findings=[{"Severity": "invalid"}])):
         with pytest.raises(ValueError, match="severity"):
-            check_vulnerabilities(report, "filesystem")
+            check_vulnerabilities(report, "repository")
     report = scan()
     report["Results"][0]["ExperimentalModifiedFindings"] = [{"Status": "ignored"}]
     with pytest.raises(ValueError, match="Suppressed"):
-        check_vulnerabilities(report, "filesystem")
+        check_vulnerabilities(report, "repository")
 
 
 @pytest.mark.parametrize("has_secret", [False, True])
