@@ -278,16 +278,19 @@ def test_rollback_version_expectations_work_in_standalone_and_candidate_modes(mo
     assert stack.start_app.call_count == (3 if candidate else 2)
 
 
-def test_workflow_keeps_heavy_execution_opt_in_and_publication_after_gates():
+def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publication():
     workflow = yaml.load((ROOT / ".github/workflows/ci.yaml").read_text(), Loader=yaml.BaseLoader)
     inputs = workflow["on"]["workflow_dispatch"]["inputs"]
     assert inputs["run_container_checks"]["default"] == inputs["publish_release"]["default"] == "false"
     jobs = workflow["jobs"]
-    assert "run_container_checks" in jobs["integration"]["if"] and "workflow_dispatch" in jobs["integration"]["if"]
-    assert "run_container_checks" in jobs["system"]["if"] and "workflow_dispatch" in jobs["system"]["if"]
+    expected_condition = "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)"
+    assert jobs["integration"]["if"] == expected_condition
+    assert jobs["system"]["if"] == expected_condition
     assert jobs["integration"]["needs"] == ["offline", "source-security"]
     assert jobs["system"]["needs"] == "integration"
     steps = jobs["system"]["steps"]
+    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
+    assert checkout["with"]["persist-credentials"] == "false"
     names = [step.get("name") for step in steps]
     expected_order = [
         "Build the release candidate once", "Inspect the exact candidate and generate its SBOM",

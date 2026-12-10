@@ -38,9 +38,11 @@ A [CI workflow](../.github/workflows/ci.yaml) sorrendje:
 2. **Source-security:** natív Trivy-függőségvizsgálat az összes felismert lockfájlon,
    köztük a runtime függőségeken, majd titokkeresés az aktuális checkoutban.
    Ez push/PR esetén is fut, de nem indít konténert.
-3. **Integration:** csak `workflow_dispatch` és `run_container_checks=true`
-   mellett indul PostgreSQL; I1–I8 és a korábbi adatbázis-regressziók szükségesek.
-4. **System:** ugyanezen kifejezett engedély után, az integráció sikerét követően
+3. **Integration:** pull requestnél automatikusan, kézi `workflow_dispatch` esetén
+   csak `run_container_checks=true` mellett indul PostgreSQL; I1–I8 és a korábbi
+   adatbázis-regressziók szükségesek.
+4. **System:** pull requestnél az integráció sikerét követően automatikusan,
+   kézi futtatásnál ugyanezen kifejezett engedély után
    épül egyetlen Linux amd64 kiadásjelölt, `APP_VERSION=<teljes commit SHA>` értékkel.
    Az image-et a helyi, tartalomcímzett konfigurációazonosítója alapján vizsgáljuk.
    A sérülékenységi riportnak OS- és Python-csomagokat is tartalmaznia kell.
@@ -189,9 +191,10 @@ Mért eredmény:
 
 1. Commit/push után ellenőrizni kell a valódi offline és source-security jobot.
    Most nincs igazolt tiszta Trivy-sérülékenységi vagy titokvizsgálati eredmény.
-2. Az Actions felületén a főágon kézzel indítandó a workflow:
-   `run_container_checks=true`, először `publish_release=false` értékkel.
-   Ez már konténert, Chromiumot, buildet, scan-adatbázisletöltést és image-vizsgálatot indít.
+2. A pull request automatikusan elindítja a konténeres ellenőrzéseket. Kiadásjelölt
+   kézi ellenőrzéséhez az Actions felületén a főágon indítsd a workflow-t:
+   `run_container_checks=true`, `publish_release=false` értékekkel.
+   Ez konténert, Chromiumot, buildet, scan-adatbázisletöltést és image-vizsgálatot indít.
 3. Ellenőrizni kell az I1–I8/S1–S7 riportokat, a valódi SBOM-ot, a jelöltazonosítót
    és a `candidate.json` fájlt. Valós találat esetén a jóváhagyott szabály szerint javítani kell.
 4. GHCR-jogosultságok ellenőrzése után mindkét flag `true` értékével külön

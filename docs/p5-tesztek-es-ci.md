@@ -21,10 +21,12 @@ függőségi lockgenerálás futott. Chromiumot és új csomagokat nem telepíte
 - [JUnit-kapu](../scripts/check_p5_report.py): kategóriánként pontosan U1–U9, I1–I8,
   illetve S1–S7 szükséges. Hiány, duplikáció, idegen teszt, skip, failure vagy error hibát jelent.
   A nulla begyűjtött teszt pytest-hiba is; egy zöld offline futás nem teljes P5-bizonyíték.
-- [CI](../.github/workflows/ci.yaml): push/PR esetén lint, U1–U9 és offline regresszió,
-  legalább 50% alkalmazáslefedettséggel. A PostgreSQL- és böngészős job
-  **kizárólag kézi workflow_dispatch + run_container_checks=true** esetén indulhat.
-  Az integráció után fut a rendszerszintű job, nem párhuzamos memóriaigényes terhelésként.
+- [CI](../.github/workflows/ci.yaml): push esetén lint, U1–U9 és offline regresszió,
+  legalább 50% alkalmazáslefedettséggel; pull request esetén ehhez automatikusan
+  PostgreSQL-integráció és böngészős rendszerellenőrzés is társul.
+  Kézi `workflow_dispatch` esetén ezekhez továbbra is
+  `run_container_checks=true` szükséges. Az integráció után fut a rendszerszintű job,
+  nem párhuzamos memóriaigényes terhelésként.
   A JUnit- és coverage-riport commitazonosítós artifactként, hiba esetén is feltöltődik.
 - [Runtime Dockerfile](../Dockerfile): rögzített Python-alapkép, hash-ellenőrzött runtime
   csomagok, nem root felhasználó, Gunicorn, két worker és workerenként két szál.
@@ -112,8 +114,9 @@ Playwright-verzióhoz tartozó Chromiumot tölti le. A böngészőbináris nem a
 
 Később, ha a szolgáltatások és nagyobb erőforrásigény engedélyezettek:
 
-1. A GitHub Actions **P5 verification** workflowját kézzel indítani, a
-   **run_container_checks** jelölőt bekapcsolva.
+1. Pull request automatikusan elindítja a konténeres jobokat; ezen kívüli kézi
+   futtatáshoz a GitHub Actions **P5 verification** workflowban be kell kapcsolni
+   a **run_container_checks** jelölőt.
 2. Megkövetelni a unit **9/9**, integration **8/8**, system **7/7** sikeres riportkaput.
 3. Ellenőrizni a PostgreSQL-regressziót és letölteni a commitazonosítós artifactokat.
 4. A valós eredményt ehhez a jegyzőkönyvhöz hozzáadni; sikert előre nem bejegyezni.
