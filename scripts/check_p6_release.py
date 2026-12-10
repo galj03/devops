@@ -65,7 +65,7 @@ def write_json(path: Path, value: dict | list) -> None:
 
 def scan_results(report: dict, artifact_type: str) -> list[dict]:
     if report.get("SchemaVersion") != 2 or report.get("ArtifactType") != artifact_type or object_value(report.get("Trivy")).get("Version") != TRIVY_VERSION:
-        raise ValueError("Missing or unsupported Trivy version, schema or artifact type.")
+        raise ValueError(f"Expected Trivy {TRIVY_VERSION} schema 2 report with artifact type {artifact_type!r}.")
     return object_list(report.get("Results", []))
 
 
@@ -94,8 +94,8 @@ def check_vulnerabilities(report: dict, artifact_type: str) -> None:
 
 def check_source(vulnerabilities: Path, secrets: Path, summary: Path) -> None:
     report = object_value(read_json(secrets))
-    results = scan_results(report, "filesystem")
-    if any(result.get("Class") != "secret" for result in results):
+    results = scan_results(report, "repository")
+    if any(result.get("Class") not in {"secret", "lang-pkgs"} or "Vulnerabilities" in result for result in results):
         raise ValueError("Secret evidence contains results from a different scanner.")
     findings = [
         finding for result in results
@@ -105,7 +105,7 @@ def check_source(vulnerabilities: Path, secrets: Path, summary: Path) -> None:
     write_json(summary, {"scanner_version": TRIVY_VERSION, "finding_count": len(findings)})
     if findings:
         raise ValueError(f"Secret scan rejected: {len(findings)} finding(s); raw values were not published.")
-    check_vulnerabilities(object_value(read_json(vulnerabilities)), "filesystem")
+    check_vulnerabilities(object_value(read_json(vulnerabilities)), "repository")
 
 
 def check_sbom(path: Path, image: str) -> None:
@@ -171,7 +171,7 @@ def release_manifest(directory: Path, commit: str, image: str, run_url: str, rep
     for key, value in (("p6_image_id", image), ("p6_commit", commit)):
         if [prop.get("value") for prop in properties if prop.get("name") == key] != [value]:
             raise ValueError("System report must identify the tested candidate and commit exactly once.")
-    check_vulnerabilities(object_value(read_json(directory / "source/source-vulnerabilities.json")), "filesystem")
+    check_vulnerabilities(object_value(read_json(directory / "source/source-vulnerabilities.json")), "repository")
     secrets = object_value(read_json(directory / "source/source-secrets.json"))
     if secrets.get("scanner_version") != TRIVY_VERSION or type(secrets.get("finding_count")) is not int or secrets["finding_count"] != 0:
         raise ValueError("Missing successful secret scan.")

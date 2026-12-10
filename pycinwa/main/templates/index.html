@@ -3,7 +3,7 @@
 
 {% block content %}
     <div class="centered">
-        <form action="{{ url_for('main.load_main') }}" method="GET">
+        <form id="filter-form" action="{{ url_for('main.load_main') }}" method="GET">
             <fieldset>
                 <legend>Filtered search</legend>
 
@@ -20,11 +20,11 @@
                 <br>
 
                 <label for="allCinemas">List from all cinemas</label>
-                <input type="checkbox" id="allCinemas" name="allCinemas" checked onclick="toggleIsCinemaSelectable()">
+                <input type="checkbox" id="allCinemas" name="allCinemas">
                 <br>
 
                 <label for="cinemas">Cinema:</label>
-                <select name="cinemas" id="cinemas" disabled>
+                <select name="cinemas" id="cinemas">
                     {% for cinema in fetched_cinemas %}
                         <option value="{{ cinema.id }}">{{ cinema.name }}</option>
                     {% endfor %}
@@ -116,9 +116,74 @@
     </div>
 
     <script>
+        const filterCookieName = "mainFilters";
+        const filterCookieMaxAge = 60 * 60 * 24 * 365;
+        const filterForm = document.getElementById("filter-form");
+        const allCinemasCheckbox = document.getElementById("allCinemas");
+        const cinemaSelector = document.getElementById("cinemas");
+
         function toggleIsCinemaSelectable() {
-            let cinemaSelector = document.getElementById("cinemas");
-            cinemaSelector.disabled = !cinemaSelector.disabled;
+            cinemaSelector.disabled = allCinemasCheckbox.checked;
         }
+
+        function clearFilterCookie() {
+            document.cookie = `${filterCookieName}=; max-age=0; path=/; samesite=lax`;
+        }
+
+        function restoreFilters() {
+            const cookie = document.cookie
+                .split(";")
+                .map(value => value.trim())
+                .find(value => value.startsWith(`${filterCookieName}=`));
+
+            if (!cookie) {
+                return;
+            }
+
+            try {
+                const filters = JSON.parse(decodeURIComponent(cookie.slice(filterCookieName.length + 1)));
+                if (!filters || typeof filters !== "object" || Array.isArray(filters)) {
+                    throw new Error("Saved filters are not an object.");
+                }
+
+                for (const id of ["title", "max_length", "date", "cinemas"]) {
+                    if (typeof filters[id] === "string") {
+                        document.getElementById(id).value = filters[id];
+                    }
+                }
+                if (typeof filters.allCinemas === "boolean") {
+                    allCinemasCheckbox.checked = filters.allCinemas;
+                }
+            } catch (error) {
+                console.warn("Could not restore saved filters; clearing the invalid cookie.", error);
+                clearFilterCookie();
+            }
+        }
+
+        function saveFilters() {
+            const filters = {
+                title: document.getElementById("title").value,
+                max_length: document.getElementById("max_length").value,
+                date: document.getElementById("date").value,
+                allCinemas: allCinemasCheckbox.checked,
+                cinemas: cinemaSelector.value
+            };
+            document.cookie = `${filterCookieName}=${encodeURIComponent(JSON.stringify(filters))}; max-age=${filterCookieMaxAge}; path=/; samesite=lax`;
+        }
+
+        restoreFilters();
+        toggleIsCinemaSelectable();
+        filterForm.addEventListener("input", saveFilters);
+        filterForm.addEventListener("change", event => {
+            if (event.target === allCinemasCheckbox) {
+                toggleIsCinemaSelectable();
+            }
+            saveFilters();
+        });
+        filterForm.addEventListener("submit", saveFilters);
+        filterForm.addEventListener("reset", () => {
+            clearFilterCookie();
+            window.setTimeout(toggleIsCinemaSelectable, 0);
+        });
     </script>
 {% endblock %}

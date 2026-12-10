@@ -20,7 +20,7 @@ RUN_URL = "https://github.com/galj03/devops/actions/runs/123"
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def scan(artifact_type="filesystem", findings=None):
+def scan(artifact_type="repository", findings=None):
     results = [{
         "Target": "requirements.txt", "Class": "lang-pkgs",
         "Packages": [{"Name": "Flask"}, {"Name": "SQLAlchemy"}],
@@ -67,35 +67,35 @@ def evidence(tmp_path):
 
 @pytest.mark.parametrize("severity", ["UNKNOWN", "LOW", "MEDIUM"])
 def test_lower_severities_do_not_block(severity):
-    check_vulnerabilities(scan(findings=[{"Severity": severity}]), "filesystem")
+    check_vulnerabilities(scan(findings=[{"Severity": severity}]), "repository")
 
 
 @pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
 @pytest.mark.parametrize("fixed_version", ["", "2.0"])
 def test_high_critical_block_even_without_a_fix(severity, fixed_version):
     with pytest.raises(ValueError, match="even without a fix"):
-        check_vulnerabilities(scan(findings=[{"Severity": severity, "FixedVersion": fixed_version}]), "filesystem")
+        check_vulnerabilities(scan(findings=[{"Severity": severity, "FixedVersion": fixed_version}]), "repository")
 
 
 @pytest.mark.parametrize("change", [
-    {"SchemaVersion": 1}, {"Trivy": {}}, {"ArtifactType": "container_image"}, {"Results": []},
+    {"SchemaVersion": 1}, {"Trivy": {}}, {"ArtifactType": "filesystem"}, {"ArtifactType": "container_image"}, {"Results": []},
     {"Results": None}, {"Results": [{}]}, {"Results": [{"Packages": "invalid"}]},
 ])
 def test_invalid_or_empty_scan_is_not_a_success(change):
     report = scan()
     report.update(change)
     with pytest.raises(ValueError):
-        check_vulnerabilities(report, "filesystem")
+        check_vulnerabilities(report, "repository")
 
 
 def test_missing_severity_and_suppressed_findings_fail():
     for report in (scan(findings=[{}]), scan(findings=[{"Severity": "invalid"}])):
         with pytest.raises(ValueError, match="severity"):
-            check_vulnerabilities(report, "filesystem")
+            check_vulnerabilities(report, "repository")
     report = scan()
     report["Results"][0]["ExperimentalModifiedFindings"] = [{"Status": "ignored"}]
     with pytest.raises(ValueError, match="Suppressed"):
-        check_vulnerabilities(report, "filesystem")
+        check_vulnerabilities(report, "repository")
 
 
 @pytest.mark.parametrize("has_secret", [False, True])
@@ -103,7 +103,9 @@ def test_secret_gate_publishes_only_count(tmp_path, has_secret):
     vulnerabilities, secrets, summary = [tmp_path / name for name in ("vulns.json", "raw.json", "safe.json")]
     write_json(vulnerabilities, scan())
     report = scan()
-    report["Results"] = [{"Class": "secret", "Secrets": [{"Severity": "LOW", "Match": "private-synthetic-value", "Code": "never-upload"}]}] if has_secret else []
+    report["Results"][0].pop("Vulnerabilities")
+    if has_secret:
+        report["Results"].append({"Class": "secret", "Secrets": [{"Severity": "LOW", "Match": "private-synthetic-value", "Code": "never-upload"}]})
     write_json(secrets, report)
     if has_secret:
         with pytest.raises(ValueError, match="1 finding"):
@@ -276,16 +278,19 @@ def test_rollback_version_expectations_work_in_standalone_and_candidate_modes(mo
     assert stack.start_app.call_count == (3 if candidate else 2)
 
 
-def test_workflow_keeps_heavy_execution_opt_in_and_publication_after_gates():
+def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publication():
     workflow = yaml.load((ROOT / ".github/workflows/ci.yaml").read_text(), Loader=yaml.BaseLoader)
     inputs = workflow["on"]["workflow_dispatch"]["inputs"]
     assert inputs["run_container_checks"]["default"] == inputs["publish_release"]["default"] == "false"
     jobs = workflow["jobs"]
-    assert "run_container_checks" in jobs["integration"]["if"] and "workflow_dispatch" in jobs["integration"]["if"]
-    assert "run_container_checks" in jobs["system"]["if"] and "workflow_dispatch" in jobs["system"]["if"]
+    expected_condition = "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)"
+    assert jobs["integration"]["if"] == expected_condition
+    assert jobs["system"]["if"] == expected_condition
     assert jobs["integration"]["needs"] == ["offline", "source-security"]
     assert jobs["system"]["needs"] == "integration"
     steps = jobs["system"]["steps"]
+    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
+    assert checkout["with"]["persist-credentials"] == "false"
     names = [step.get("name") for step in steps]
     expected_order = [
         "Build the release candidate once", "Inspect the exact candidate and generate its SBOM",
@@ -307,3 +312,48 @@ def test_workflow_keeps_heavy_execution_opt_in_and_publication_after_gates():
     installation = installer["runs"]["steps"][0]
     assert installation["shell"] == "bash" and f"/v{TRIVY_VERSION}/" in installation["run"]
     assert "sha256sum --check" in installation["run"]
+
+
+def test_python_images_use_pinned_alpine_bases():
+    expected_base = (
+        "FROM python:3.12.13-alpine@sha256:"
+        "6d43704baacd1bfbe7c295d7f13079d5d8104ed33568873133f8fc69980419df"
+    )
+    for dockerfile in ("Dockerfile", "Dockerfile.p2"):
+        assert (ROOT / dockerfile).read_text(encoding="utf-8").startswith(expected_base)
+
+
+def test_database_images_use_pinned_postgres_19_alpine():
+    expected_image = (
+        "postgres:19-alpine@sha256:"
+        "5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa"
+    )
+    for filename in (
+        "compose.yaml", "compose.p5.yaml", ".github/workflows/ci.yaml",
+        "deploy/base/database.yaml",
+    ):
+        assert expected_image in (ROOT / filename).read_text(encoding="utf-8")
+
+
+def test_p5_services_publish_dynamic_loopback_ports():
+    compose = yaml.safe_load((ROOT / "compose.p5.yaml").read_text(encoding="utf-8"))
+    expected_ports = {
+        "app": {
+            "target": 8000,
+            "published": "${P5_APP_PORT:?Test app port required}",
+            "host_ip": "127.0.0.1",
+        },
+        "api": {
+            "target": 8080,
+            "published": "${P5_API_PORT:?Test API port required}",
+            "host_ip": "127.0.0.1",
+        },
+    }
+    for service, port in expected_ports.items():
+        assert compose["services"][service]["ports"] == [port]
+    assert compose["services"]["app"]["networks"] == ["host-access", "test"]
+    assert compose["services"]["api"]["networks"] == ["host-access", "test"]
+    assert compose["networks"]["test"]["internal"] is True
+    assert compose["networks"]["host-access"]["driver_opts"][
+        "com.docker.network.bridge.enable_ip_masquerade"
+    ] == "false"

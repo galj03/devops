@@ -1,6 +1,7 @@
 import os
 import re
 import secrets
+import socket
 import subprocess
 from pathlib import Path
 from uuid import uuid4
@@ -9,6 +10,12 @@ import pytest
 import requests
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def available_loopback_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
 
 
 def run_command(arguments, *, env=None, data=None, timeout=180):
@@ -59,10 +66,15 @@ class Stack:
     def __init__(self, images, empty_env):
         self.images = images
         self.project = "pycinwa-p5-" + uuid4().hex
+        host_ports = set()
+        while len(host_ports) < 2:
+            host_ports.add(available_loopback_port())
+        app_port, api_port = host_ports
         self.env = {
             **os.environ, "POSTGRES_PASSWORD": secrets.token_hex(24),
             "SECRET_KEY": secrets.token_hex(32),
             "P5_IMAGE": images["current"] if os.environ.get("P6_IMAGE") else images["previous"],
+            "P5_APP_PORT": str(app_port), "P5_API_PORT": str(api_port),
             "P5_DB_HOST": "db", "P5_DB_NAME": "pycinwa",
         }
         self.empty_env = empty_env

@@ -8,7 +8,7 @@
 
 A felhasználó kérése: „Állítsd le a dockeres futást, csinálj mindent konténer futtatás nélkül”. **Egyetlen konténer sem indult.** A Compose ellenőrzése kizárólag konfigurációfeldolgozás volt, nem image-build vagy futás. A Docker Desktopot és más projektek szolgáltatásait nem állítottuk le.
 
-Natív PostgreSQL 18.2-n a tiszta adatbázis létrehozása, migrálása, új kapcsolattal visszaolvasása és az újraindítás utáni adatmegőrzés igazolt. A Compose-volume és a konténercsere futási bizonyítéka **függőben**; a natív eredmény nem helyettesíti ezeket.
+Natív PostgreSQL 18.2-n a tiszta adatbázis létrehozása, migrálása, új kapcsolattal visszaolvasása és az újraindítás utáni adatmegőrzés igazolt. Ez a Compose-ellenőrzés előtti, történeti státusz; a 2026. december 10-i Alpine/PG19 újraellenőrzés eredményét a 6. szakasz rögzíti.
 
 P3-ra marad a webes regisztráció/hitelesítés, a felhasználóhoz kötött watchlist-végpontok és a sessionből való üzletiadat-kivezetés. P4-re marad az API-validáció/upsert, a mozi–nap konkurens frissítésének összehangolása, az aktualitás megjelenítése és az ICS-javítás. P2 nem vezeti át automatikusan a régi sessionadatokat.
 
@@ -17,8 +17,8 @@ P3-ra marad a webes regisztráció/hitelesítés, a felhasználóhoz kötött wa
 - [Adatbázismodellek](../pycinwa/database/models.py): `users`, `cinemas`, `movies`, `screenings`, `watchlist_items`, `fetch_state`, explicit kapcsolatokkal, indexekkel és elnevezett korlátokkal. A régi [domainobjektumok](../pycinwa/models/models.py) változatlanok maradtak; a két réteg nem keveredik.
 - [Kapcsolat és tranzakció](../pycinwa/database/connection.py): kötelező `DATABASE_URL`, kizárólag `postgresql+psycopg`, ötmásodperces kapcsolódási timeout, UTC kapcsolati időzóna, `pool_pre_ping`, naplóparaméterek elrejtése. A tranzakciós context manager siker esetén commitol, kivételnél rollbackel és továbbadja a hibát. Nincs SQLite-/memória-fallback.
 - [Alembic-konfiguráció](../alembic.ini), [migrációs környezet](../migrations/env.py), [kezdeti migráció](../migrations/versions/0001_initial_schema.py): `0001` revízió, PostgreSQL tranzakciós DDL, explicit upgrade/downgrade. A migráció nem a később változó ORM-modellből hozza létre a táblákat.
-- [Compose](../compose.yaml): PostgreSQL 18.2, belső hálózat, publikált adatbázisport nélkül, healthcheckkel és projektfüggő `postgres_data` volume-mal. PostgreSQL 18-nál a mount `/var/lib/postgresql`, nem a korábbi majorok adatkönyvtára. A `tools` profil migrációt és teszteket biztosít; még nincs éles WSGI-webszolgáltatás.
-- [P2 tooling image](../Dockerfile.p2): digesttel rögzített Python-alapimage, hash-ellenőrzött telepítés, nem root futtatófelhasználó. Az image tényleges buildje/futtatása nem történt meg.
+- [Compose](../compose.yaml): digesttel rögzített PostgreSQL 19 Alpine, belső hálózat, publikált adatbázisport nélkül, healthcheckkel és projektfüggő `postgres_data` volume-mal. PostgreSQL 18+-nál a mount `/var/lib/postgresql`, nem a korábbi majorok adatkönyvtára. A `tools` profil migrációt és teszteket biztosít.
+- [P2 tooling image](../Dockerfile.p2): digesttel rögzített Python 3.12.13 Alpine-alapimage, build közbeni `apk upgrade`, hash-ellenőrzött telepítés, nem root futtatófelhasználó.
 - [Környezeti minta](../.env.example) és [helyi inicializáló](../scripts/Initialize-LocalEnvironment.ps1): a jelszó futáskor generált, 32 véletlen bájtból képzett hexadecimális érték; a már létező `.env` nem írható felül. A fájlt a Git és a Docker build context kizárja. A Compose üres/hiányzó jelszónál hibával leáll. A jelszó nem kerül kiírásra.
 
 Fontos invariánsok:
@@ -35,16 +35,17 @@ Fontos invariánsok:
 
 | Elem | Rögzített / ellenőrzött változat |
 |---|---|
-| Helyi Python és tooling-alapimage | 3.12.10 |
-| Natív PostgreSQL és kiválasztott Compose-tag | 18.2 / `postgres:18.2-bookworm` |
+| Korábbi natív mérés Python-verziója | 3.12.10 |
+| Runtime/tooling Python-alapimage | 3.12.13 Alpine, digesttel rögzítve |
+| Korábbi natív PostgreSQL-mérés / jelenlegi Compose-image | 18.2 / `postgres:19-alpine`, digesttel rögzítve |
 | SQLAlchemy / Alembic / psycopg | 2.0.44 / 1.17.1 / 3.2.12, binary extra |
 | Flask / Flask-Session | 3.0.3 / 0.8.0; a sessionfüggőség P3-ig megmarad |
 | requests / icalendar / mock / tzdata | 2.32.5 / 5.0.12 / 5.1.0 / 2025.2 |
-| pip / setuptools / pip-tools | 25.0.1 / 80.9.0 / 7.5.1 |
+| pip / setuptools / pip-tools | 25.0.1 / 84.2.1 / 7.5.1 |
 | pytest / tox | 8.3.5 / 4.24.1 |
 | pytest-cov / flake8 / pep8-naming / bandit | 6.0.0 / 7.1.2 / 0.14.1 / 1.8.3 |
 
-A Python-választás a P1-ben már ellenőrzött runtime-ot tartja meg. PostgreSQL 18.2 helyben rendelkezésre állt, így külön, konténer nélküli példánnyal mérhető volt az adatbázisviselkedés. A Linux-image kompatibilitása és a PostgreSQL-image digestje még nincs igazolva; a rögzített tag önmagában nem változtathatatlan digest.
+A korábbi natív eredmény PostgreSQL 18.2-n és Python 3.12.10-en született. A jelenlegi runtime és tooling image Python 3.12.13 Alpine-t, a Compose PostgreSQL 19 Alpine-t használ. Ezek digestje és Alpine-on való futása a 2026. december 10-i Compose-ellenőrzésben igazolt.
 
 A közvetlen függőségek a [runtime-bemenetben](../requirements.in) és a [fejlesztői bemenetben](../requirements-dev.in) szerepelnek. A [runtime-lock](../requirements.txt) és a [fejlesztői lock](../requirements-dev.txt) UTF-8, exact tranzitív verziókkal és hash-ekkel. A dev-lock az örökölt TOX quality-környezetek eszközeit is rögzíti. A `chardet==5.2.0` a requests 2.32.5 által támogatott tartományban tartja a TOX által is behozott csomagot.
 
@@ -106,7 +107,9 @@ Meglévő, nem éles adatbázishoz az Alembic `DATABASE_URL`-t használ. Az [int
 | Célzott lint | Flake8: új adatbáziskód, migráció, P2-tesztek, probe, setup | Exit 0 |
 | Python-/PowerShell-szintaxis | Pylance a modellen/migráción/probe-on, PowerShell parser a három scripten | Nincs szintaktikai hiba |
 | Forrás- és wheel-build | `python -m build --no-isolation` | Sikeres; a wheel tartalmazza az adatbázisréteget, az sdist a `requirements.in` fájlt |
-| Compose statikus validáció | `docker compose --profile tools config --format json`, csak szintetikus konfigurációs jelszóval | Helyes konfiguráció, belső hálózat, nincs publikált adatbázisport, PostgreSQL 18 volume-mount; **konténer nem indult** |
+| Korábbi Compose statikus validáció | `docker compose --profile tools config --format json` | Akkor helyes konfiguráció, belső hálózat, nincs publikált adatbázisport; **konténer nem indult** |
+| Alpine/PG19 Compose újraellenőrzés | `.\scripts\Test-P2Compose.ps1 -Project pycinwa-p2-alpine-20261210` | **298 passed, 9 skipped**; migráció, drift, tesztek, reconnect, adatbázis-restart és konténercsere utáni adatmegőrzés sikeres |
+| Runtime readiness PostgreSQL 19 mellett | Dedikált Compose-projekt és `/health/ready` | **HTTP 200**, státusz `ok` |
 
 Darabszám: 5 örökölt teszt + 8 P1 karakterizáló teszt + [2 P2 unit teszt](../tests/test_database_unit.py) + 8 P2 PostgreSQL-integrációs teszt = **23**. Ez nem a P5-ben tervezett végleges 9/8/7 kategorizálás és nem böngészős rendszerteszt.
 
@@ -114,21 +117,21 @@ Az ellenőrzés során két javított probléma derült ki: a túl hosszú `VARC
 
 A megmaradt warningok a régi Flask-Session fájlrendszeres backendjéhez és az ICS `datetime.utcnow()` hívásához tartoznak; ezek P3/P4-ben javítandók. Nem állítjuk, hogy a teljes örökölt repository lintje, Bandit-auditja vagy biztonsági kapui sikeresek.
 
-## 6. Elkészített, de nem futtatott Compose-próba
+## 6. Alpine és PostgreSQL 19 Compose-ellenőrzés
 
-Csak későbbi engedély esetén:
+2026. december 10-én a [Compose-ellenőrző](../scripts/Test-P2Compose.ps1) dedikált, `pycinwa-p2-...` nevű tesztprojektben lefutott. A projekt a digesttel rögzített Python 3.12.13 Alpine runtime/tooling képeket és a digesttel rögzített PostgreSQL 19 Alpine image-et használta. A migráció, az `alembic check`, a teljes tesztgyűjtemény, majd a seedelt adatok ujjlenyomatának ellenőrzése új kapcsolat, adatbázis-restart és konténercsere után sikeres volt. A futás eredménye **298 passed, 9 skipped**; a runtime `/health/ready` végpontja HTTP 200-at adott. A kizárólag erre a mérésre létrejött volume-t a végén eltávolítottuk.
 
 ```powershell
 .\scripts\Initialize-LocalEnvironment.ps1
 .\scripts\Test-P2Compose.ps1
 ```
 
-A [Compose-ellenőrző](../scripts/Test-P2Compose.ps1) kizárólag `pycinwa-p2-...` nevű, erre fenntartott tesztprojektben használható. Image-buildet, migrációt, teszteket és a probe-ot futtatja. Új tooling-konténerből visszaolvas, majd adatbázis-újraindítás és `--force-recreate` után összehasonlítja az ujjlenyomatot. Végül `down` történik volume-törlés nélkül.
+Az ellenőrző kizárólag `pycinwa-p2-...` kezdetű, dedikált tesztprojektben használható. A saját projekt volume-ját normál használatkor megőrzi; ne futtasd a fejlesztői Compose-projekt nevén.
 
-**Függőben:** Linux tooling-image build/futás, PostgreSQL-image digest rögzítése, tiszta Compose-indulás, tényleges volume-adatmegőrzés és konténercsere. A megőrzött volume sem mentés, sem hostvesztés elleni védelem; a mentési/helyreállítási gyakorlat P8 feladata.
+A megőrzött volume sem mentés, sem hostvesztés elleni védelem; a mentési/helyreállítási gyakorlat P8 feladata.
 
 ## 7. Új hozzájárulás és AI-ellenőrzés
 
 Új P2-hozzájárulás az ORM-réteg, migráció, függőséglock, Compose/tooling és a tíz új teszt, továbbá a natív/Compose ellenőrző scriptek. Az örökölt webes útvonalak és 13 kiinduló teszt változatlan viselkedése igazolt.
 
-Az AI-val előállított séma és scriptek ellenőrzése valós PostgreSQL-tranzakciókkal, upgrade/downgrade/drift-ellenőrzéssel, külön kapcsolatokkal, újraindítással, linttel és csomagépítéssel történt. A felhasználó konténerfuttatást tiltó módosítását végrehajtottuk; a nem végzett ellenőrzéseket nem tüntetjük fel sikeresként. Manuális felhasználói kódfelülvizsgálat nem állított tény.
+A korábbi P2 implementáció sémáját és scriptjeit valós PostgreSQL-tranzakciókkal, upgrade/downgrade/drift-ellenőrzéssel, külön kapcsolatokkal, újraindítással, linttel és csomagépítéssel ellenőriztük. A későbbi, 2026. december 10-i Compose- és Alpine-ellenőrzések külön szerepelnek a 6. szakaszban. Manuális felhasználói kódfelülvizsgálat nem állított tény.

@@ -15,23 +15,27 @@
 <body>
 <header>
     <nav>
-        <div class="general">
-            <div class="logo">
-                <img src="../static/images/cinema-logo.jpg" alt="Cinema logo">
-                <h1>Cinema City Watcher</h1>
+        <a href="/" aria-label="Cinema City Watcher home">
+            <div class="general">
+                <div class="logo">
+                    <img src="../static/images/cinema-logo.jpg" alt="Cinema logo">
+                    <h2>Cinema City Watcher</h2>
+                </div>
             </div>
-        </div>
+        </a>
 
         <ul>
+            {% if g.user %}
+                <li>Signed in as {{ g.user.username }}</li>
+            {% endif %}
             <li><a href="/">Main page</a></li>
             <li><a href="/event-planner">Event planner</a></li>
             <li><a href="/show-movies">Movies</a></li>
             {% if g.user %}
-                <li>Signed in as {{ g.user.username }}</li>
                 <li>
-                    <form action="{{ url_for('auth.logout') }}" method="post">
+                    <form class="sign-out-form" action="{{ url_for('auth.logout') }}" method="post">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit">Sign out</button>
+                        <button class="sign-out-button" type="submit">Sign out</button>
                     </form>
                 </li>
             {% else %}

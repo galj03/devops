@@ -9,8 +9,29 @@ előfeltételként feltételezzük. Ez nem új mérés, és nem módosítja a t�
 jegyzőkönyveket. A későbbi kiadási pipeline nem helyettesíti feltételezéssel a kapukat:
 az adott kiadás összes ellenőrzését ténylegesen újra lefuttatja.
 
-Ebben a munkában nem futott Docker-parancs, konténer, adatbázis-szerver, böngésző,
-image-build, Trivy-vizsgálat vagy távoli CI. Nem telepítettünk új függőséget.
+### Aktuális Alpine-image ellenőrzés (2026. december 10.)
+
+Az alkalmazás és tooling image Python 3.12.13 Alpine-on, a PostgreSQL `19-alpine`
+image-en fut; mindhárom alapkép digesttel rögzített. A P2 Compose-ellenőrzés
+**298 teszttel sikeres, 9 kihagyással**, és a runtime PostgreSQL 19 mellett
+HTTP 200 readiness választ adott.
+
+Trivy 0.76.2-vel, a 2026-12-10-i adatbázissal kapott image-eredmények:
+
+| Image | CRITICAL | HIGH |
+|---|---:|---:|
+| Alkalmazás (`pycinwa:local`) | 0 | 0 |
+| Tooling (`pycinwa-p2:alpine`) | 0 | 0 |
+| PostgreSQL 19 Alpine | 1 | 25 |
+
+A PostgreSQL image mind a 26 HIGH/CRITICAL találatát a Trivy a
+`usr/local/bin/gosu` Go standard library csomagjához rendelte. A jelenlegi P6
+release scan az alkalmazás-jelöltet vizsgálja; ez a külön adatbázis-image
+eredmény nem része a P6 kapunak.
+
+A 2026. november 6-i P6 implementáció idején nem futott Docker-parancs, konténer,
+adatbázis-szerver, böngésző, image-build, Trivy-vizsgálat vagy távoli CI. Nem
+telepítettünk új függőséget abban a munkamenetben.
 Nyilvános upstream forrásból ellenőriztük a Trivy kiadását, Linux-binárisának
 ellenőrzőösszegét és a JSON/SBOM-adatmodell érintett mezőit.
 A YAML-konfigurációk offline tesztjéhez a már meglévő PyYAML 6.0.3 közvetlen
@@ -38,10 +59,14 @@ A [CI workflow](../.github/workflows/ci.yaml) sorrendje:
 2. **Source-security:** natív Trivy-függőségvizsgálat az összes felismert lockfájlon,
    köztük a runtime függőségeken, majd titokkeresés az aktuális checkoutban.
    Ez push/PR esetén is fut, de nem indít konténert.
-3. **Integration:** csak `workflow_dispatch` és `run_container_checks=true`
-   mellett indul PostgreSQL; I1–I8 és a korábbi adatbázis-regressziók szükségesek.
-4. **System:** ugyanezen kifejezett engedély után, az integráció sikerét követően
+3. **Integration:** pull requestnél automatikusan, kézi `workflow_dispatch` esetén
+   csak `run_container_checks=true` mellett indul PostgreSQL; I1–I8 és a korábbi
+   adatbázis-regressziók szükségesek.
+4. **System:** pull requestnél az integráció sikerét követően automatikusan,
+   kézi futtatásnál ugyanezen kifejezett engedély után
    épül egyetlen Linux amd64 kiadásjelölt, `APP_VERSION=<teljes commit SHA>` értékkel.
+   A digesttel rögzített Python-alapkép építéskor megkapja az elérhető Debian
+   biztonsági frissítéseket, ezután települnek a hash-lockolt Python-függőségek.
    Az image-et a helyi, tartalomcímzett konfigurációazonosítója alapján vizsgáljuk.
    A sérülékenységi riportnak OS- és Python-csomagokat is tartalmaznia kell.
    Az SBOM-nak ugyanazt az image ID-t és a runtime Python-komponenseket kell azonosítania.
@@ -107,6 +132,10 @@ natív Linux amd64 binárist tölt le, repositoryban rögzített SHA-256 ellenő
 Ezt most nem futtattuk. A [Trivy-konfiguráció](../trivy.yaml) nem enged
 `.trivyignore` fájlt és nem szűri ki a javítás nélküli találatokat.
 Az eszközverzióhoz a riportkapu is ragaszkodik.
+A repository gyökerének `trivy fs` riportja `ArtifactType=repository` értéket kap;
+a forráskapu ezt az értéket várja, helyi futtatáskor is.
+Titokkereséskor a Trivy emellett `lang-pkgs` leltársort is adhat; ez csak
+sérülékenységi mező nélkül fogadható el, és nem helyettesíti a `Secrets` találatok ellenőrzését.
 
 A sérülékenységi riport minden súlyosságot megőriz; a saját kapu HIGH/CRITICAL
 szinten blokkol. Fel nem ismert súlyosság, hibás/hiányzó JSON, hiányzó csomagleltár,
@@ -185,9 +214,10 @@ Mért eredmény:
 
 1. Commit/push után ellenőrizni kell a valódi offline és source-security jobot.
    Most nincs igazolt tiszta Trivy-sérülékenységi vagy titokvizsgálati eredmény.
-2. Az Actions felületén a főágon kézzel indítandó a workflow:
-   `run_container_checks=true`, először `publish_release=false` értékkel.
-   Ez már konténert, Chromiumot, buildet, scan-adatbázisletöltést és image-vizsgálatot indít.
+2. A pull request automatikusan elindítja a konténeres ellenőrzéseket. Kiadásjelölt
+   kézi ellenőrzéséhez az Actions felületén a főágon indítsd a workflow-t:
+   `run_container_checks=true`, `publish_release=false` értékekkel.
+   Ez konténert, Chromiumot, buildet, scan-adatbázisletöltést és image-vizsgálatot indít.
 3. Ellenőrizni kell az I1–I8/S1–S7 riportokat, a valódi SBOM-ot, a jelöltazonosítót
    és a `candidate.json` fájlt. Valós találat esetén a jóváhagyott szabály szerint javítani kell.
 4. GHCR-jogosultságok ellenőrzése után mindkét flag `true` értékével külön

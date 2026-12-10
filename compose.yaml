@@ -30,7 +30,7 @@ services:
       start_period: 10s
 
   db:
-    image: postgres:18.2-bookworm
+    image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     environment:
       POSTGRES_USER: pycinwa
       POSTGRES_DB: pycinwa

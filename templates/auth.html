@@ -5,7 +5,7 @@
     <form method="post">
         <fieldset>
             <legend>{{ 'Register' if registering else 'Sign in' }}</legend>
-            {% if message %}<p role="alert">{{ message }}</p>{% endif %}
+            {% if message %}<p role="alert" style="color: red;">{{ message }}</p>{% endif %}
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if not registering %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
             <label for="username">Username:</label>
