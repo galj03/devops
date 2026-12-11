@@ -99,7 +99,7 @@ def test_s3_outage_saved_export_and_recovery(page, stack):
     stack.sql("UPDATE fetch_state SET last_success_at = now() - interval '1 hour'")
     stack.mode("error")
     page.goto(stack.url + SEARCH)
-    assert "Showing saved data" in page.get_by_role("alert").inner_text()
+    assert "Showing saved data" in page.locator("#catalog-refresh-status").inner_text()
     assert assert_saved_calendar(page, stack) == uid
     response = page.goto(stack.url + "/main/?date=2026-11-08&cinemas=1124")
     assert response.status == 200
