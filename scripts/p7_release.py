@@ -27,11 +27,11 @@ with engine.begin() as connection:
     connection.execute(text("SELECT pg_advisory_xact_lock(7007)"))
     exists = connection.scalar(text("SELECT to_regclass('alembic_version')"))
     revision = connection.scalar(text("SELECT version_num FROM alembic_version")) if exists else None
-    if revision not in (None, "0001", "0002"):
+    if revision not in (None, "0001", "0002", "0003"):
         raise RuntimeError("Unsupported database schema; downgrade is forbidden")
     config = Config("alembic.ini")
     config.attributes["connection"] = connection
-    command.upgrade(config, "0002")
+    command.upgrade(config, "head")
 engine.dispose()
 """
 SMOKE = """import json, os, urllib.request
@@ -108,6 +108,16 @@ def workloads(release: dict) -> list[dict]:
         "livenessProbe": {"httpGet": {"path": "/health/live", "port": 8000}, "periodSeconds": 10},
         "startupProbe": {"httpGet": {"path": "/health/live", "port": 8000}, "periodSeconds": 3, "failureThreshold": 40},
     })
+    worker = container(image, "worker")
+    worker.update({
+        "command": ["python", "-m", "pycinwa.worker"],
+        "env": [{
+            "name": "DATABASE_URL",
+            "valueFrom": {
+                "secretKeyRef": {"name": "pycinwa-runtime", "key": "DATABASE_URL"},
+            },
+        }],
+    })
     smoke = container(image, "verify")
     smoke.update({"command": ["python", "-c", SMOKE], "env": [{"name": "EXPECTED_COMMIT", "value": release["commit"]}]})
     return [
@@ -130,6 +140,19 @@ def workloads(release: dict) -> list[dict]:
                 },
             },
         },
+        {
+            "apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "pycinwa-worker", "annotations": {"argocd.argoproj.io/sync-wave": "1"}},
+            "spec": {
+                "replicas": 1, "revisionHistoryLimit": 2, "progressDeadlineSeconds": 180,
+                "strategy": {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 0, "maxSurge": 1}},
+                "selector": {"matchLabels": {"app": "pycinwa-worker"}},
+                "template": {
+                    "metadata": {"labels": {"app": "pycinwa-worker"}, "annotations": {"pycinwa/source-commit": release["commit"]}},
+                    "spec": pod_spec([worker]),
+                },
+            },
+        },
         hook("pycinwa-verify", "PostSync", "2", pod_spec([smoke])),
     ]
 
@@ -137,8 +160,8 @@ def workloads(release: dict) -> list[dict]:
 def validate_release(release: dict) -> None:
     if release.get("status") != "published" or release.get("schema") != schema_contract():
         raise ValueError("Published P6 release with the locally approved migration contract is required.")
-    if release["schema"]["revision"] != "0002":
-        raise ValueError("Only schema 0002 is currently supported by the deployment contract.")
+    if release["schema"]["revision"] != "0003":
+        raise ValueError("Only schema 0003 is currently supported by the deployment contract.")
     reference = release.get("image_reference")
     if not isinstance(reference, str) or not re.fullmatch(r"ghcr\.io/galj03/devops@sha256:[0-9a-f]{64}", reference):
         raise ValueError("Release must belong to the configured GHCR repository.")

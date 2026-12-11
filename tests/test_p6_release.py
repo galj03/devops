@@ -286,11 +286,19 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     expected_condition = "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)"
     assert jobs["integration"]["if"] == expected_condition
     assert jobs["system"]["if"] == expected_condition
-    first_round = ["unit", "lint", "offline-regression", "source-security"]
+    first_round = ["unit", "worker-unit", "lint", "offline-regression", "source-security"]
     assert jobs["build-image"]["needs"] == first_round
-    assert jobs["image-security"]["needs"] == first_round + ["build-image"]
-    assert jobs["integration"]["needs"] == first_round + ["build-image", "image-security"]
-    assert jobs["system"]["needs"] == "integration"
+    worker_unit = next(step for step in jobs["worker-unit"]["steps"] if step.get("name") == "Worker unit tests")
+    assert "tests/test_worker.py" in worker_unit["run"]
+    assert "needs" not in jobs["worker-unit"]
+    assert jobs["image-security"]["needs"] == "build-image"
+    assert jobs["integration"]["needs"] == "build-image"
+    assert jobs["system"]["needs"] == ["integration", "image-security"]
+    worker_step = next(
+        step for step in jobs["integration"]["steps"]
+        if step.get("name") == "Worker queue, retries and lease recovery"
+    )
+    assert "tests/test_worker_database.py" in worker_step["run"]
     assert set(jobs["build-image"]["outputs"]) == {"source_sha", "image_id", "digest"}
     for job in first_round:
         assert "needs" not in jobs[job]
@@ -313,7 +321,7 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     assert "github.event.repository.default_branch" in preflight["env"]["DEFAULT_BRANCH"]
     assert '"$GITHUB_REF" != "$DEFAULT_BRANCH"' in preflight["run"] and '"$CONTAINERS" != "true"' in preflight["run"]
     assert workflow["permissions"] == {"contents": "read"}
-    for job in ("unit", "lint", "offline-regression", "source-security", "build-image", "image-security", "integration"):
+    for job in ("unit", "worker-unit", "lint", "offline-regression", "source-security", "build-image", "image-security", "integration"):
         assert "packages" not in jobs[job].get("permissions", {})
     assert jobs["image-security"]["steps"][3]["with"]["name"] == "pycinwa-candidate-${{ github.sha }}"
     assert yaml.safe_load((ROOT / "trivy.yaml").read_text())["ignore-unfixed"] is False

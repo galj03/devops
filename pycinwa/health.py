@@ -20,7 +20,7 @@ def ready():
     try:
         with current_app.extensions["database"].connect() as connection:
             revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
-            if revision != "0002":
+            if revision != "0003":
                 current_app.logger.error("Readiness failed: schema revision mismatch.")
                 return jsonify(status="unavailable"), 503
     except SQLAlchemyError as exc:

@@ -19,7 +19,7 @@ def test_readiness_checks_schema_and_returns_no_connection_details(web):
     app, client, store = web
     app.extensions["database"].connect.return_value = MagicMock()
     connection = app.extensions["database"].connect.return_value.__enter__.return_value
-    connection.scalar.return_value = "0002"
+    connection.scalar.return_value = "0003"
     assert client.get("/health/ready").json == {"status": "ok"}
     connection.scalar.return_value = "0001"
     assert client.get("/health/ready").status_code == 503

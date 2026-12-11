@@ -7,14 +7,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 from icalendar import Calendar
-from requests.exceptions import Timeout
 from sqlalchemy.exc import OperationalError
 
 from pycinwa.database.catalog import as_event, store_events
 from pycinwa.watchlist.controller import WatchlistController
-from tests.test_api import api_body, api_response
-
-__all__ = ["api_body"]
 
 
 @pytest.fixture
@@ -33,93 +29,89 @@ def cached_catalog(web, monkeypatch):
 
     monkeypatch.setattr("pycinwa.database.catalog.transaction", mocked_transaction)
     monkeypatch.setattr("pycinwa.database.catalog.CINEMAS", [as_event(screening).cinema])
+    monkeypatch.setattr("pycinwa.database.catalog._refresh_snapshot", lambda day, cinemas, enqueue: {
+        "date": day.isoformat(), "cinema_id": str(cinemas[0].id), "entries": [{
+            "cinema": "Baseline Cinema", "status": "queued",
+            "last_success": "2026-11-06T13:00:00+01:00",
+        }], "pending": True, "failed": False, "stale": True,
+        "last_success": "2026-11-06T13:00:00+01:00",
+    })
     return app, client, store, db
 
 
 @pytest.mark.parametrize("page", ["/main/?date=2026-11-07", "/movies/"])
-def test_timeout_shows_saved_data_and_refresh_time_on_both_pages(cached_catalog, page):
+def test_stale_cache_is_served_while_worker_refreshes_on_both_pages(cached_catalog, page):
     app, client, store, db = cached_catalog
-    with patch("pycin.api.requests.get", side_effect=Timeout("synthetic")) as get, \
-            patch("pycin.api.time.sleep"), patch("pycinwa.database.catalog.store_events") as persist:
+    with patch("pycin.api.requests.get") as get, \
+            patch("pycinwa.database.catalog.store_events") as persist:
         response = client.get(page)
     assert response.status_code == 200
     assert b"Baseline Movie" in response.data
-    assert b"Refresh failed for Baseline Cinema" in response.data
-    assert b"last successful refresh: 2026-11-06T13:00:00+01:00" in response.data
+    assert b"Showing saved data while the programme refreshes" in response.data
     persist.assert_not_called()
-    assert get.call_count == 2
+    get.assert_not_called()
 
 
 def test_stale_empty_success_is_not_confused_with_no_previous_fetch(cached_catalog):
     app, client, store, db = cached_catalog
     db.get.return_value.result_count = 0
     db.scalars.return_value = []
-    with patch("pycin.api.requests.get", side_effect=Timeout("synthetic")), patch("pycin.api.time.sleep"):
-        response = client.get("/main/?date=2026-11-07")
+    response = client.get("/main/?date=2026-11-07")
     assert response.status_code == 200
-    assert b"Showing saved data" in response.data
-    assert b"There are no events matching" in response.data
+    assert b"Showing saved data while the programme refreshes" in response.data
+    assert b"Programme data is not available yet" in response.data
 
 
 @pytest.mark.parametrize("page", ["/main/?date=2026-11-07", "/movies/"])
-def test_no_previous_fetch_is_503_and_saved_list_remains_usable(cached_catalog, sign_in, post_form, page):
+def test_no_previous_fetch_shows_loading_and_saved_list_remains_usable(cached_catalog, sign_in, post_form, page):
     app, client, store, db = cached_catalog
     sign_in(client)
     post_form(client, "/main/api/add-to-watchlist/1")
-    db.get.return_value = None
-    with patch("pycin.api.requests.get", side_effect=Timeout("synthetic")) as get, patch("pycin.api.time.sleep"):
-        response = client.get(page)
-        assert response.status_code == 503
-        assert b"Your saved watchlist and export remain available" in response.data
+    with patch("pycin.api.requests.get") as get:
+        app_state = {
+            "date": "2026-11-07", "cinema_id": "1126", "entries": [{
+                "cinema": "Baseline Cinema", "status": "queued", "last_success": None,
+            }], "pending": True, "failed": False, "stale": False, "last_success": None,
+        }
+        with patch("pycinwa.database.catalog._refresh_snapshot", return_value=app_state):
+            response = client.get(page)
+        assert response.status_code == 200
+        assert b"Programme data is loading" in response.data
         assert b"Baseline Movie" in client.get("/watchlist/").data
         events = Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")
         assert len(events) == 1
-        assert get.call_count == 2
+        get.assert_not_called()
     assert store.items == {(1, 1)}
 
 
-@pytest.mark.parametrize("failure", ["json", "missing", "duration", "date"])
-def test_bad_payload_never_calls_persistence(cached_catalog, api_body, failure):
+def test_refresh_status_endpoint_reports_worker_progress(cached_catalog, monkeypatch):
     app, client, store, db = cached_catalog
-    response = api_response(api_body)
-    if failure == "json":
-        response.json.side_effect = ValueError("synthetic")
-    elif failure == "missing":
-        del api_body["events"][0]["filmId"]
-    elif failure == "duration":
-        api_body["films"][0]["length"] = 0
-    else:
-        api_body["events"][0]["eventDateTime"] = "2026-11-08T18:00:00"
-    with patch("pycin.api.requests.get", return_value=response), \
-            patch("pycinwa.database.catalog.store_events") as persist:
-        page = client.get("/main/?date=2026-11-07")
-    assert page.status_code == 200
-    assert b"Showing saved data" in page.data
-    persist.assert_not_called()
-
-
-def test_failure_then_recovery_removes_warning_and_persists(cached_catalog, api_body):
-    app, client, store, db = cached_catalog
-    with patch("pycin.api.requests.get", side_effect=Timeout("synthetic")), patch("pycin.api.time.sleep"):
-        assert b"Refresh failed" in client.get("/main/?date=2026-11-07").data
-    with patch("pycin.api.requests.get", return_value=api_response(api_body)), \
-            patch("pycinwa.database.catalog.store_events") as persist:
-        response = client.get("/main/?date=2026-11-07")
+    monkeypatch.setattr(
+        "pycinwa.main.route.refresh_status",
+        lambda day, cinema_id: {
+            "pending": False, "failed": True, "stale": True, "entries": [],
+            "date": day.isoformat(), "cinema_id": cinema_id or "",
+            "last_success": "2026-11-06T13:00:00+01:00",
+        },
+    )
+    response = client.get("/main/api/refresh-status?date=2026-11-07&cinemas=1126")
     assert response.status_code == 200
-    assert b"Refresh failed" not in response.data
-    persist.assert_called_once()
-    events = persist.call_args.args[2]
-    assert events[0].date.astimezone(timezone.utc) == datetime(2026, 11, 7, 17, tzinfo=timezone.utc)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.json["failed"] is True
+    assert response.json["pending"] is False
 
 
 def test_database_failure_is_503_not_api_fallback(cached_catalog):
     app, client, store, db = cached_catalog
-    db.get.side_effect = OperationalError("synthetic", {}, Exception("synthetic"))
-    with patch("pycin.api.requests.get") as get:
+    with patch(
+        "pycinwa.database.catalog.transaction",
+        side_effect=OperationalError("synthetic", {}, Exception("synthetic")),
+    ) as transaction, patch("pycin.api.requests.get") as get:
         response = client.get("/main/?date=2026-11-07")
     assert response.status_code == 503
     assert b"Database unavailable" in response.data
     assert b"Showing saved data" not in response.data
+    transaction.assert_called_once()
     get.assert_not_called()
 
 

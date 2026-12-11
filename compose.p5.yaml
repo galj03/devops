@@ -23,6 +23,25 @@ services:
       timeout: 3s
       retries: 30
 
+  worker:
+    image: ${P5_IMAGE:?P5 test image required}
+    command: ["python", "-m", "pycinwa.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Test password required}@${P5_DB_HOST:-db}:5432/${P5_DB_NAME:-pycinwa}
+      CINEMA_API_BASE_URL: http://api:8080/
+      CINEMA_API_CONNECT_TIMEOUT: "0.5"
+      CINEMA_API_READ_TIMEOUT: "0.5"
+      WORKER_POLL_INTERVAL: "0.25"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [test]
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
   db:
     image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
     environment: &pg

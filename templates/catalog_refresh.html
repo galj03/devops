@@ -1,0 +1,45 @@
+{% if catalog_refresh.entries %}
+    <p id="catalog-refresh-status" role="{{ 'alert' if catalog_refresh.failed else 'status' }}">
+        {% if catalog_refresh.pending and catalog_refresh.stale %}
+            Showing saved data while the programme refreshes.
+        {% elif catalog_refresh.pending %}
+            Programme data is loading; this page will update automatically.
+        {% elif catalog_refresh.failed and catalog_refresh.stale %}
+            Refresh failed; showing saved data. Last successful refresh:
+            {{ catalog_refresh.last_success }}.
+        {% elif catalog_refresh.failed %}
+            Programme refresh failed. Please try again later.
+        {% endif %}
+    </p>
+    {% if catalog_refresh.pending %}
+        <script>
+            const refreshStatusUrl = {{ url_for(
+                'main.load_refresh_status',
+                date=catalog_refresh.date,
+                cinemas=catalog_refresh.cinema_id
+            )|tojson }};
+
+            async function checkCatalogRefresh() {
+                try {
+                    const response = await fetch(refreshStatusUrl, {
+                        cache: "no-store",
+                        headers: {"Accept": "application/json"}
+                    });
+                    if (!response.ok) {
+                        throw new Error(`Refresh status returned HTTP ${response.status}.`);
+                    }
+                    const status = await response.json();
+                    if (!status.pending) {
+                        window.location.reload();
+                        return;
+                    }
+                } catch (error) {
+                    console.error("Could not check the catalogue refresh status.", error);
+                }
+                window.setTimeout(checkCatalogRefresh, 1500);
+            }
+
+            window.setTimeout(checkCatalogRefresh, 1500);
+        </script>
+    {% endif %}
+{% endif %}

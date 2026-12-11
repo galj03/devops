@@ -54,8 +54,10 @@ def test_initial_state_has_no_fabricated_release(gitops):
 
 def test_schema_contract_matches_migrations():
     contract = schema_contract()
-    assert contract["revision"] == "0002"
-    assert set(contract["migrations_sha256"]) == {"0001_initial_schema.py", "0002_auth_rate_limits.py"}
+    assert contract["revision"] == "0003"
+    assert set(contract["migrations_sha256"]) == {
+        "0001_initial_schema.py", "0002_auth_rate_limits.py", "0003_refresh_jobs.py",
+    }
     for name, digest in contract["migrations_sha256"].items():
         raw = (ROOT / "migrations" / "versions" / name).read_bytes().replace(b"\r\n", b"\n")
         assert digest == hashlib.sha256(raw).hexdigest()
@@ -148,12 +150,12 @@ def test_unknown_environment_cannot_escape_directory(gitops):
 
 def test_workloads_use_same_immutable_image_and_ordered_fail_closed_hooks(artifact):
     release = p7_release.load_artifact(artifact)
-    migration, service, deployment, smoke = p7_release.workloads(release)
+    migration, service, deployment, worker_deployment, smoke = p7_release.workloads(release)
     assert migration["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync"
     assert migration["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "0"
     assert deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] == "1"
     assert smoke["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync"
-    for resource in (migration, deployment, smoke):
+    for resource in (migration, deployment, worker_deployment, smoke):
         spec = resource["spec"]["template"]["spec"]
         assert spec["automountServiceAccountToken"] is False
         assert spec["securityContext"]["runAsNonRoot"] is True
@@ -161,14 +163,19 @@ def test_workloads_use_same_immutable_image_and_ordered_fail_closed_hooks(artifa
         assert spec["containers"][0]["securityContext"]["readOnlyRootFilesystem"] is True
     assert service["spec"].get("type", "ClusterIP") == "ClusterIP"
     app = deployment["spec"]["template"]["spec"]["containers"][0]
+    worker = worker_deployment["spec"]["template"]["spec"]["containers"][0]
     assert app["readinessProbe"]["httpGet"]["path"] == "/health/ready"
     assert app["livenessProbe"]["httpGet"]["path"] == "/health/live"
+    assert worker["command"] == ["python", "-m", "pycinwa.worker"]
+    assert worker["env"][0]["name"] == "DATABASE_URL"
+    assert "envFrom" not in worker
+    assert worker_deployment["spec"]["replicas"] == 1
     assert migration["spec"]["backoffLimit"] == 0
     assert migration["spec"]["activeDeadlineSeconds"] == 180
     assert "ttlSecondsAfterFinished" not in smoke["spec"]
 
 
-@pytest.mark.parametrize("revision", [None, "0001", "0002", "0003"])
+@pytest.mark.parametrize("revision", [None, "0001", "0002", "0003", "0004"])
 def test_migration_runtime_holds_transaction_lock_and_rejects_future_schema(monkeypatch, revision):
     import alembic.command
     import sqlalchemy
@@ -184,14 +191,14 @@ def test_migration_runtime_holds_transaction_lock_and_rejects_future_schema(monk
     monkeypatch.setattr(sqlalchemy, "create_engine", Mock(return_value=engine))
     upgrade = Mock()
     monkeypatch.setattr(alembic.command, "upgrade", upgrade)
-    if revision == "0003":
+    if revision == "0004":
         with pytest.raises(RuntimeError, match="downgrade is forbidden"):
             exec(p7_release.MIGRATION, {})
         upgrade.assert_not_called()
     else:
         exec(p7_release.MIGRATION, {})
         config, target = upgrade.call_args.args
-        assert target == "0002" and config.attributes["connection"] is connection
+        assert target == "head" and config.attributes["connection"] is connection
     sql = [str(call.args[0]) for call in connection.execute.call_args_list]
     assert sql == ["SET LOCAL lock_timeout = '60s'", "SELECT pg_advisory_xact_lock(7007)"]
 
@@ -254,7 +261,7 @@ def test_actual_offline_kustomize_render_is_namespaced_and_digest_pinned(gitops,
         capture_output=True, text=True, check=True, timeout=30,
     )
     resources = list(yaml.safe_load_all(result.stdout))
-    assert len(resources) == 7
+    assert len(resources) == 8
     assert all(r["metadata"]["namespace"] == f"pycinwa-{environment}" for r in resources)
     for resource in resources:
         if resource["kind"] in {"Job", "Deployment"}:

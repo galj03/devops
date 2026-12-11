@@ -105,21 +105,23 @@ Szinkronhullámok:
    előtti hullámba, mert fogyasztó nélkül nem kötődik, és blokkolná a szinkront.
 2. **Sync/0:** ugyanazzal a kiadási digesttel migrációs Job. Nem `PreSync`,
    mert első telepítéskor az adatbázis még nem létezne.
-3. **1:** alkalmazás Service/Deployment; readiness a DB/séma elérhetőségét,
-   liveness csak a folyamatot ellenőrzi. Nem függnek a külső API-tól.
+3. **1:** alkalmazás Service/Deployment és külön worker Deployment, ugyanazzal
+   az immutable image-digesttel. Az alkalmazás readiness-e a DB/séma
+   elérhetőségét, liveness-e csak a folyamatot ellenőrzi; egyik sem függ a külső
+   API-tól. A worker csak a `DATABASE_URL` Secret-kulcsot kapja meg, a sessionkulcsot nem.
 4. **PostSync/2:** ugyanabból az image-ből HTTP readiness- és commitverzió-próba.
    Hibája sikertelen Argo CD-művelet, nem zöld kiadás.
 
 A migráció ellenőrzi a futó image migrációfájljait, egy adatbázis-tranzakcióhoz
 kötött PostgreSQL advisory lockot tart, és ugyanazon kapcsolatot adja az
-Alembicnek. Üres/0001/0002 séma támogatott, cél **0002**, downgrade nincs.
+Alembicnek. Üres/0001/0002/0003 séma támogatott, cél **0003**, downgrade nincs.
 A lock várakozása legfeljebb 60 másodperc, a Job határideje 180 másodperc.
 Hibánál a tranzakció visszagördül; az új Deployment nem indul el.
 A régi alkalmazás változatlan sémájú, meghiúsult kiadáskor kiszolgálhat tovább.
 
-Az alkalmazás/migráció/post-sync konténerek nem rootként, írásvédett gyökérrel,
+Az alkalmazás/worker/migráció/post-sync konténerek nem rootként, írásvédett gyökérrel,
 eldobott capabilitykkel, serviceaccount-token nélkül, korlátozott `/tmp`-vel futnak.
-Nincs init-containerenként vagy web-workerindításonként ismételt migráció.
+Nincs init-containerenként vagy web-/háttérworker-indításonként ismételt migráció.
 Ne használj Argo CD selective syncet: az kihagyja a hookokat.
 
 `desired.json` a jelenlegi és az előző, teljes P6 kiadási manifestet tárolja.

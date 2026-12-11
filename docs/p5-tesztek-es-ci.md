@@ -29,12 +29,13 @@ függőségi lockgenerálás futott. Chromiumot és új csomagokat nem telepíte
   nem párhuzamos memóriaigényes terhelésként.
   A JUnit- és coverage-riport commitazonosítós artifactként, hiba esetén is feltöltődik.
 - [Runtime Dockerfile](../Dockerfile): rögzített Python-alapkép, hash-ellenőrzött runtime
-  csomagok, nem root felhasználó, Gunicorn, két worker és workerenként két szál.
+  csomagok, nem root felhasználó, Gunicorn, két web worker és workerenként két szál.
   A [normál Compose](../compose.yaml) loopback HTTP-portot, belső adatbázishálózatot,
   külön kifelé elérő alkalmazáshálózatot, read-only fájlrendszert és 32 MiB tmpfs-t ad.
-  A migráció külön, explicit művelet marad; a workerek nem migrálnak.
+  Az API-frissítés külön, azonos image-ből futó háttérworkert használ. A migráció
+  külön, explicit művelet marad; egyik worker sem migrál.
 - [Health végpontok](../pycinwa/health.py): `/health/live` függőségmentes;
-  `/health/ready` adatbázist és `0002` sémaverziót ellenőriz, eltérés/kiesés esetén
+  `/health/ready` adatbázist és `0003` sémaverziót ellenőriz, eltérés/kiesés esetén
   naplózott 503-mal. Bejelentkezett cookie sem indít felhasználóbetöltést ezeken.
   `X-App-Version` minden válaszon megjelenik; a verzió a build `APP_VERSION` argumentuma.
 
@@ -51,9 +52,9 @@ függőségi lockgenerálás futott. Chromiumot és új csomagokat nem telepíte
 | U7 | ICS-kezdés/befejezés, napváltás, tavaszi/őszi DST, hibás helyi idő elutasítása. |
 | U8 | Hibás típus, hiányzó mező és ismeretlen film: explicit API-validációs hiba. |
 | U9 | Név-/jelszóhatárok, megerősítés, helyes/hibás jelszó és ismeretlen fiók. |
-| I1 | Tiszta és 0001→0002 migráció, ismételhetőség, adatmegőrzés, modell-összevetés. |
-| I2 | Valódi helyi HTTP→validáció→PostgreSQL, ismételt frissítés duplikáció nélkül. |
-| I3 | Valódi HTTP-timeout, hibás JSON-szerkezet és 503: látható stale adat, majd helyreállás. |
+| I1 | Tiszta és korábbi sémából történő migráció, ismételhetőség, adatmegőrzés, modell-összevetés. |
+| I2 | Valódi helyi HTTP→worker→validáció→PostgreSQL, ismételt frissítés duplikáció nélkül. |
+| I3 | Worker által kezelt API-kiesés: mentett stale adat megőrzése és későbbi helyreállás. |
 | I4 | Watchlist hozzáadás, duplikációmentesség, visszaolvasás, törlés és ürítés. |
 | I5 | Két fiók listáinak izolációja és névtelen hozzáférés elutasítása. |
 | I6 | HTTP ICS parserrel: üres lista, MIME/cache, cím, UTC-kezdés/befejezés és UID. |

@@ -81,7 +81,7 @@ def test_migration_is_repeatable_reversible_and_matches_model(database):
     assert set(inspect(database).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
     migrate(database, "check")
     with database.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0002"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0003"
     screening_indexes = {index["name"] for index in inspect(database).get_indexes("screenings")}
     assert {"ix_screenings_movie_id", "ix_screenings_cinema_id_starts_at"} <= screening_indexes
     assert inspect(database).get_indexes("watchlist_items")[0]["name"] == "ix_watchlist_items_screening_id"

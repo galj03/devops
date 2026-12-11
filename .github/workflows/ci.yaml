@@ -59,6 +59,22 @@ jobs:
           path: reports/unit.xml
           if-no-files-found: error
 
+  worker-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TEST_DATABASE_URL: ""
+      P5_RUN_CONTAINERS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.10"
+      - name: Hash-locked test dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Worker unit tests
+        run: python -m pytest tests/test_worker.py -q -p no:cacheprovider
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -133,7 +149,7 @@ jobs:
 
   build-image:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
-    needs: [unit, lint, offline-regression, source-security]
+    needs: [unit, worker-unit, lint, offline-regression, source-security]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -174,7 +190,7 @@ jobs:
 
   image-security:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
-    needs: [unit, lint, offline-regression, source-security, build-image]
+    needs: build-image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -213,7 +229,7 @@ jobs:
 
   integration:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
-    needs: [unit, lint, offline-regression, source-security, build-image, image-security]
+    needs: build-image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -243,6 +259,8 @@ jobs:
           python -m scripts.check_p5_report integration reports/integration.xml >> "$GITHUB_STEP_SUMMARY"
       - name: PostgreSQL regressions
         run: python -m pytest tests/test_database.py tests/test_web_database.py -q -p no:cacheprovider --junitxml=reports/database-regression.xml
+      - name: Worker queue, retries and lease recovery
+        run: python -m pytest tests/test_worker_database.py -q -p no:cacheprovider --junitxml=reports/worker.xml
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -252,7 +270,7 @@ jobs:
 
   system:
     if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_container_checks)
-    needs: integration
+    needs: [integration, image-security]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

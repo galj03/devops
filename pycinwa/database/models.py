@@ -181,3 +181,28 @@ class FetchState(Base):
     last_success_at: Mapped[datetime] = mapped_column(UTCDateTime())
     result_count: Mapped[int] = mapped_column(Integer)
     cinema: Mapped[Cinema] = relationship(back_populates="fetch_states")
+
+
+class RefreshJob(Base):
+    __tablename__ = "refresh_jobs"
+    __table_args__ = (
+        UniqueConstraint("cinema_id", "local_date"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed')",
+            name="valid_status",
+        ),
+        CheckConstraint("attempts >= 0", name="nonnegative_attempts"),
+        Index("ix_refresh_jobs_status_available_at", "status", "available_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    cinema_id: Mapped[str] = mapped_column(Text)
+    local_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    available_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    lease_token: Mapped[str | None] = mapped_column(String(36))
+    last_error: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())

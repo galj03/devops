@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta
 
-from flask import Blueprint, abort, g, redirect, render_template, request
+from flask import Blueprint, abort, g, jsonify, redirect, render_template, request
 
 from pycin import CINEMAS
 from pycin.pycin import DATE_FORMAT
 from pycinwa.auth import login_required, safe_next
-from pycinwa.database.catalog import BUDAPEST, get_screenings
+from pycinwa.database.catalog import BUDAPEST, get_screenings, refresh_status
 from pycinwa.watchlist.controller import WatchlistController
 
 main = Blueprint("main", __name__, static_folder="static",
@@ -14,7 +14,24 @@ main = Blueprint("main", __name__, static_folder="static",
 
 @main.get("/")
 def load_main():
-    args = request.args
+    day, cinema_id = _catalog_query(request.args)
+    result = apply_filters(get_screenings(day, cinema_id), request.args)
+    watchlist_ids = [event.id for event in WatchlistController().get_all()] if g.user else []
+    return render_template(
+        "index.html", fetched_data=result, fetched_cinemas=CINEMAS,
+        watchlist_ids=watchlist_ids, catalog_refresh=g.get("catalog_refresh", {"entries": []}),
+    )
+
+
+@main.get("/api/refresh-status")
+def load_refresh_status():
+    day, cinema_id = _catalog_query(request.args)
+    response = jsonify(refresh_status(day, cinema_id))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _catalog_query(args):
     day = (datetime.now(BUDAPEST) + timedelta(days=1)).date()
     try:
         if args.get("date"):
@@ -28,12 +45,7 @@ def load_main():
             raise ValueError("Unknown cinema")
     except ValueError:
         abort(400, description="Enter a valid date, positive movie length and an available cinema.")
-    result = apply_filters(get_screenings(day, cinema_id or None), args)
-    watchlist_ids = [event.id for event in WatchlistController().get_all()] if g.user else []
-    return render_template(
-        "index.html", fetched_data=result, fetched_cinemas=CINEMAS,
-        watchlist_ids=watchlist_ids,
-    )
+    return day, cinema_id or None
 
 
 @main.post("/api/remove-from-watchlist/<int:event_id>")
