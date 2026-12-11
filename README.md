@@ -1,7 +1,7 @@
 # pycinwa
 
-[![CI on main](https://github.com/galj03/devops/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/galj03/devops/actions/workflows/ci.yaml)
-[![CI on develop](https://github.com/galj03/devops/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/galj03/devops/actions/workflows/ci.yaml)
+[![CI - main](https://img.shields.io/github/actions/workflow/status/galj03/devops/ci.yaml?branch=main&label=CI%20-%20main&logo=github)](https://github.com/galj03/devops/actions/workflows/ci.yaml?query=branch%3Amain+event%3Apush)
+[![CI - develop](https://img.shields.io/github/actions/workflow/status/galj03/devops/ci.yaml?branch=develop&label=CI%20-%20develop&logo=github)](https://github.com/galj03/devops/actions/workflows/ci.yaml?query=branch%3Adevelop+event%3Apush)
 
 ## A web program to comfortably view and export events from the Hungarian Cinema City.
 
