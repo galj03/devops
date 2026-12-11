@@ -1,5 +1,8 @@
 # pycinwa
 
+[![CI on main](https://github.com/galj03/devops/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/galj03/devops/actions/workflows/ci.yaml)
+[![CI on develop](https://github.com/galj03/devops/actions/workflows/ci.yaml/badge.svg?branch=develop)](https://github.com/galj03/devops/actions/workflows/ci.yaml)
+
 ## A web program to comfortably view and export events from the Hungarian Cinema City.
 
 ### This project is being made as a mandatory assignment on the Cloud and DevOps course at the University of Szeged. The work is still in progress, and the functionalities may change during development.
