@@ -1,5 +1,6 @@
 import logging
 import math
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -67,10 +68,14 @@ def response_body(response: requests.Response) -> dict:
 
 def request_body(path: str) -> dict:
     config = current_app.config if has_app_context() else {}
-    base = config.get("CINEMA_API_BASE_URL", DEFAULT_BASE_URL)
+    base = config.get("CINEMA_API_BASE_URL", os.environ.get("CINEMA_API_BASE_URL", DEFAULT_BASE_URL))
     timeout = (
-        config.get("CINEMA_API_CONNECT_TIMEOUT", 2.0),
-        config.get("CINEMA_API_READ_TIMEOUT", 5.0),
+        config["CINEMA_API_CONNECT_TIMEOUT"]
+        if "CINEMA_API_CONNECT_TIMEOUT" in config
+        else float(os.environ.get("CINEMA_API_CONNECT_TIMEOUT", "2")),
+        config["CINEMA_API_READ_TIMEOUT"]
+        if "CINEMA_API_READ_TIMEOUT" in config
+        else float(os.environ.get("CINEMA_API_READ_TIMEOUT", "5")),
     )
     validate_settings(base, *timeout)
     for attempt in range(2):

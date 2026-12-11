@@ -48,6 +48,19 @@ def test_configured_endpoint_and_timeouts_are_used(web, api_body):
     response.close.assert_called_once()
 
 
+def test_worker_context_reads_api_settings_from_environment(monkeypatch, api_body):
+    monkeypatch.setenv("CINEMA_API_BASE_URL", "https://worker.example.invalid/api")
+    monkeypatch.setenv("CINEMA_API_CONNECT_TIMEOUT", "0.25")
+    monkeypatch.setenv("CINEMA_API_READ_TIMEOUT", "0.5")
+    response = api_response(api_body)
+    with patch("pycin.api.requests.get", return_value=response) as get:
+        fetch_raw_events(CINEMAS[0], "2026-11-07")
+    get.assert_called_once_with(
+        "https://worker.example.invalid/api/film-events/in-cinema/1124/at-date/2026-11-07?attr=&lang=en_GB",
+        timeout=(0.25, 0.5), allow_redirects=False,
+    )
+
+
 @pytest.mark.parametrize("failure", [Timeout("synthetic"), ConnectionError("synthetic"), 429, 500, 502, 503, 504])
 def test_only_transient_get_failures_retry_once(failure, api_body):
     first = api_response(status=failure) if isinstance(failure, int) else failure

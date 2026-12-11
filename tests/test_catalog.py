@@ -9,7 +9,6 @@ from icalendar import Calendar
 from sqlalchemy.dialects.postgresql import dialect
 from werkzeug.exceptions import NotFound
 
-from pycin.pycin import Query
 from pycinwa.database.catalog import as_event, day_bounds, get_screenings, store_events
 from pycinwa.watchlist.controller import WatchlistController
 
@@ -22,7 +21,7 @@ def test_budapest_day_bounds_observe_dst():
 
 
 @pytest.mark.parametrize("fresh,result_count", [(True, 1), (True, 0), (False, 1)])
-def test_database_cache_reuses_empty_results_and_refreshes_expired_data(web, fresh, result_count):
+def test_catalog_reads_saved_data_and_schedules_stale_refresh(web, fresh, result_count):
     app, client, store = web
     screening = store.screenings[1]
     cinema = as_event(screening).cinema
@@ -37,14 +36,17 @@ def test_database_cache_reuses_empty_results_and_refreshes_expired_data(web, fre
     def mock_transaction(engine):
         yield db
 
+    refresh = {
+        "date": "2026-11-07", "cinema_id": cinema.id, "entries": [],
+        "pending": not fresh, "failed": False, "stale": not fresh,
+        "last_success": None,
+    }
     with app.app_context(), patch("pycinwa.database.catalog.transaction", mock_transaction), \
             patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycinwa.database.catalog.fetch_events", return_value=Query([as_event(screening)])) as fetch, \
-            patch("pycinwa.database.catalog.store_events") as persist:
+            patch("pycinwa.database.catalog._refresh_snapshot", return_value=refresh) as schedule:
         result = get_screenings(date(2026, 11, 7))
         assert len(result) == (1 if result_count else 0)
-        assert fetch.call_count == (0 if fresh else 1)
-        assert persist.call_count == (0 if fresh else 1)
+        schedule.assert_called_once_with(date(2026, 11, 7), [cinema], enqueue=True)
         statement = db.scalars.call_args.args[0]
         assert "screenings.is_current" in str(statement)
 

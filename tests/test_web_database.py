@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import pytest
 from icalendar import Calendar
-from requests.exceptions import Timeout
 from sqlalchemy import func, select, update
 from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash
@@ -14,15 +13,15 @@ from werkzeug.security import check_password_hash
 from app import create_app
 from pycin.pycin import Query
 from pycinwa.auth import check_auth_limit
-from pycinwa.database import Cinema, FetchState, Movie, Screening, User, WatchlistItem, transaction
+from pycinwa.database import Cinema, FetchState, Movie, RefreshJob, Screening, User, WatchlistItem, transaction
 from pycinwa.database.catalog import get_screenings, store_events
 from pycinwa.database.models import AuthRateLimit
 from pycinwa.models import models
 from pycinwa.watchlist.controller import WatchlistController
-from tests.test_api import api_body, api_response
+from pycinwa.worker import process_one_job
 from tests.test_database import database, migrated_database
 
-__all__ = ["api_body", "database", "migrated_database"]
+__all__ = ["database", "migrated_database"]
 PASSWORD = "synthetic-web-test-password"
 
 
@@ -58,7 +57,7 @@ def test_f1_search_and_movies_read_persisted_internal_screening_id(live_web, pos
     app, client, engine, cinema, event, screening_id = live_web
     assert register(client, "TestUser", post_form).status_code == 302
     with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycinwa.database.catalog.fetch_events") as fetch:
+            patch("pycin.api.requests.get") as fetch:
         response = client.get("/main/?date=2026-11-07&title=test&max_length=90&cinemas=1126")
         assert response.status_code == 200
         assert b"Test Movie" in response.data
@@ -175,11 +174,12 @@ def test_empty_refresh_preserves_saved_screenings_and_empty_fetch_state(live_web
     with app.app_context():
         store_events(cinema, date(2026, 11, 7), [])
         with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-                patch("pycinwa.database.catalog.fetch_events") as fetch:
+                patch("pycin.api.requests.get") as fetch:
             assert get_screenings(date(2026, 11, 7)) == []
             fetch.assert_not_called()
     with transaction(engine) as db:
         assert db.get(Screening, screening_id).is_current is False
+        assert db.scalar(select(func.count()).select_from(RefreshJob)) == 0
     assert b"Test Movie" in client.get("/watchlist/").data
 
 
@@ -193,12 +193,12 @@ def test_bad_refresh_rolls_back_without_changing_saved_data(live_web):
         assert db.scalar(select(func.count()).select_from(Movie)) == 1
         assert db.scalar(select(func.count()).select_from(Cinema)) == 1
     with app.app_context(), patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycinwa.database.catalog.fetch_events", return_value=Query([])):
+            patch("pycin.api.requests.get") as fetch:
         assert len(get_screenings(date(2026, 11, 7))) == 1
+        fetch.assert_not_called()
 
 
-@pytest.mark.parametrize("failure", ["timeout", "json", "missing", "duration"])
-def test_f4_real_data_survives_api_failure_and_recovers(live_web, post_form, api_body, failure):
+def test_f4_stale_data_is_served_while_worker_refreshes(live_web, post_form):
     app, client, engine, cinema, event, screening_id = live_web
     register(client, "TestUser", post_form)
     post_form(client, f"/main/api/add-to-watchlist/{screening_id}")
@@ -217,39 +217,35 @@ def test_f4_real_data_survives_api_failure_and_recovers(live_web, post_form, api
             }
 
     before = snapshot()
-    failed_response = api_response(api_body)
-    if failure == "timeout":
-        failed_response = Timeout("synthetic")
-    elif failure == "json":
-        failed_response.json.side_effect = ValueError("synthetic")
-    elif failure == "missing":
-        del api_body["events"][0]["filmId"]
-    else:
-        api_body["films"][0]["length"] = 0
     with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycin.api.requests.get", side_effect=[failed_response, failed_response]) as get, \
-            patch("pycin.api.time.sleep"):
+            patch("pycin.api.requests.get") as get:
         response = client.get("/main/?date=2026-11-07")
         assert response.status_code == 200
-        assert b"Showing saved data" in response.data
+        assert b"Showing saved data while the programme refreshes" in response.data
         assert b"Test Movie" in response.data
         assert snapshot() == before
-        calls = get.call_count
         assert client.get("/watchlist/").status_code == 200
         assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
-        assert get.call_count == calls
-    api_body["films"][0].update(name="Recovered Movie", length=90)
-    api_body["events"][0]["filmId"] = "0002"
+        get.assert_not_called()
+    event.movie.name = "Recovered Movie"
     with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycin.api.requests.get", return_value=api_response(api_body)) as get:
+            patch("pycinwa.worker.CINEMAS", [cinema]), \
+            patch("pycinwa.worker.fetch_events", return_value=Query([event])):
+        with transaction(engine) as db:
+            db.execute(update(RefreshJob).values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+        assert process_one_job(engine)
         response = client.get("/main/?date=2026-11-07")
         assert response.status_code == 200
         assert b"Recovered Movie" in response.data
         assert b"Refresh failed" not in response.data
         assert b"Recovered Movie" in client.get("/main/?date=2026-11-07").data
-        get.assert_called_once()
     with transaction(engine) as db:
         assert db.get(Screening, screening_id).is_current
+        job = db.scalar(select(RefreshJob).where(
+            RefreshJob.cinema_id == cinema.id,
+            RefreshJob.local_date == date(2026, 11, 7),
+        ))
+        assert job.status == "succeeded"
         assert db.scalar(select(func.count()).select_from(WatchlistItem)) == 1
         assert db.scalar(select(FetchState.result_count)) == 1
     assert b"Recovered Movie" in client.get("/watchlist/").data
@@ -264,13 +260,22 @@ def test_real_empty_api_success_preserves_watchlist_and_caches_empty_result(live
             last_success_at=datetime.now(timezone.utc) - timedelta(minutes=16),
         ))
     with patch("pycinwa.database.catalog.CINEMAS", [cinema]), \
-            patch("pycin.api.requests.get", return_value=api_response({"films": [], "events": []})) as get:
-        for _ in range(2):
-            response = client.get("/main/?date=2026-11-07")
-            assert response.status_code == 200
-            assert b"There are no events matching" in response.data
-            assert b"Refresh failed" not in response.data
-        get.assert_called_once()
+            patch("pycin.api.requests.get") as get:
+        response = client.get("/main/?date=2026-11-07")
+        assert response.status_code == 200
+        assert b"Showing saved data while the programme refreshes" in response.data
+        assert b"Test Movie" in response.data
+        get.assert_not_called()
+    with patch("pycinwa.worker.CINEMAS", [cinema]), \
+            patch("pycinwa.worker.fetch_events", return_value=Query([])):
+        with transaction(engine) as db:
+            db.execute(update(RefreshJob).values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+        assert process_one_job(engine)
+    with patch("pycinwa.database.catalog.CINEMAS", [cinema]):
+        response = client.get("/main/?date=2026-11-07")
+        assert response.status_code == 200
+        assert b"There are no events matching" in response.data
+        assert b"Refresh failed" not in response.data
     with transaction(engine) as db:
         assert db.scalar(select(FetchState.result_count)) == 0
         assert db.get(Screening, screening_id).is_current is False

@@ -41,9 +41,9 @@ $env:SESSION_COOKIE_SECURE = "false"  # loopback HTTP only; default is true
 .\.venv\Scripts\python.exe -m flask --app app:create_app run
 ```
 
-PyCharm is not required. This starts the Flask development server, not a production WSGI deployment. PostgreSQL and `SECRET_KEY` are mandatory; the application does not automatically load `.env`, create a database or migrate the schema. Browsing refreshes the Cinema City API when the 15-minute database cache expires. If a refresh fails, previously saved data (including a previously empty result) is shown with a warning and its last successful refresh time. With no previous success for a requested cinema/date, the page returns **503**, not an empty success. Saved watchlists and export never fetch the API. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
+PyCharm is not required. This starts the Flask development server, not a production WSGI deployment. PostgreSQL and `SECRET_KEY` are mandatory; the application does not automatically load `.env`, create a database or migrate the schema. Browsing enqueues a Cinema City refresh when the 15-minute database cache expires; the separate worker fetches and stores it. The page shows saved data while refreshing, or a loading/error state when no previous result exists, and updates after the worker finishes. Saved watchlists and export never fetch the API. For runtime-only dependencies, install the hash-locked `requirements.txt` instead.
 
-Optional process environment settings: `CINEMA_API_BASE_URL` (default Cinema City HTTPS endpoint), `CINEMA_API_CONNECT_TIMEOUT=2` and `CINEMA_API_READ_TIMEOUT=5` (positive, finite seconds). Each cinema/date GET has at most **two attempts**, with one 0.1-second retry delay, only for connection/timeout errors or HTTP 429/500/502/503/504. Redirects, other HTTP errors and invalid payloads are not retried. Timeouts are per connection/read, not a total page deadline; an all-cinemas request refreshes up to 17 endpoints sequentially.
+Optional process environment settings: `CINEMA_API_BASE_URL` (default Cinema City HTTPS endpoint), `CINEMA_API_CONNECT_TIMEOUT=2` and `CINEMA_API_READ_TIMEOUT=5` (positive, finite seconds), and `WORKER_POLL_INTERVAL=1` (seconds). Each cinema/date GET has at most **two attempts**, with one 0.1-second retry delay, only for connection/timeout errors or HTTP 429/500/502/503/504. Redirects, other HTTP errors and invalid payloads are not retried. Worker jobs have at most five attempts with delayed retries and a 60-second lease.
 
 `scripts\Initialize-LocalEnvironment.ps1` creates an ignored `.env` with separate generated database/session secrets and a local HTTP cookie flag, without overwriting an existing file. A P2-era `.env` needs a newly generated stable `SECRET_KEY`. Set these values in the process environment without printing them; use `SESSION_COOKIE_SECURE=true` behind HTTPS.
 
@@ -56,6 +56,12 @@ Register at **http://127.0.0.1:5000/auth/register**; successful registration sig
 **Migration notice:** legacy filesystem-session watchlists are not imported. Export them from the old application before switching if needed; ICS re-import is not implemented. No legacy session files are read or deleted.
 
 After starting the application, the website will be available at **http://127.0.0.1:5000**.
+When running the app natively instead of Compose, start the background worker in a
+second terminal with the same environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pycinwa.worker
+```
 
 ## Checks without containers
 
@@ -67,7 +73,7 @@ $env:P6_APP_VERSION = ""
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-With these explicit offline settings, **267 pass and 37 skip**: 22 PostgreSQL regression cases, 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P7 additionally renders both active Kubernetes overlays using local `kubectl kustomize` when kubectl is available, without contacting a cluster. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
+With these explicit offline settings, **273 pass and 37 skip**: 22 PostgreSQL regression cases (including queue/worker processing), 8 P5 integration cases and 7 P5 system cases are deferred. This is not full database or packaged-system verification. Offline tests mock database I/O and never contact the live cinema API. P7 additionally renders both active Kubernetes overlays using local `kubectl kustomize` when kubectl is available, without contacting a cluster. P1's baseline expectations have been updated where P3/P4 intentionally change session, authentication, timezone and HTTP behavior.
 
 Run the P5 unit acceptance/report gate without services:
 
@@ -116,14 +122,14 @@ Only run this when container execution is permitted:
 .\scripts\Initialize-LocalEnvironment.ps1
 docker compose up -d --wait db
 docker compose run --rm --build migrate
-docker compose up -d --build --wait app
+docker compose up -d --build --wait app worker
 ```
 
-The application is available at **http://127.0.0.1:5000**. Migration is an explicit step before starting the application, not a worker startup side effect. The runtime [Dockerfile](Dockerfile) uses a digest-pinned Python 3.12.13 Alpine base, applies current Alpine package updates at build time, installs hash-locked runtime dependencies, runs Gunicorn as UID/GID 10001, and uses a read-only root filesystem and bounded temporary storage. The stable session secret comes from the ignored `.env`; its generated `SESSION_COOKIE_SECURE=false` setting is for loopback HTTP only. Use HTTPS and secure cookies for deployment.
+The application is available at **http://127.0.0.1:5000**. The app and separate worker share the runtime image; the worker has database and outbound API access but no published port. Migration is an explicit step before starting either service, not a worker startup side effect. The runtime [Dockerfile](Dockerfile) uses a digest-pinned Python 3.12.13 Alpine base, applies current Alpine package updates at build time, installs hash-locked runtime dependencies, runs Gunicorn as UID/GID 10001, and uses a read-only root filesystem and bounded temporary storage. The stable session secret comes from the ignored `.env`; its generated `SESSION_COOKIE_SECURE=false` setting is for loopback HTTP only. Use HTTPS and secure cookies for deployment.
 
 PostgreSQL 19 Alpine has no published host port, uses an internal network and stores data in the project-scoped `postgres_data` volume mounted at `/var/lib/postgresql`. A separate outbound application network permits Cinema City API requests. The [tooling image](Dockerfile.p2) remains for migrations/tests, **not the production web application**.
 
-`GET /health/live` does not use authentication, the database or the external API. `GET /health/ready` returns 200 only when the database is reachable with schema revision `0002`; otherwise it logs the failure class and returns a detail-free 503. Compose uses readiness. `X-App-Version` identifies the build (`APP_VERSION` build argument, default `development`); health checks do not expose credentials or trigger API refresh.
+`GET /health/live` does not use authentication, the database or the external API. `GET /health/ready` returns 200 only when the database is reachable with schema revision `0003`; otherwise it logs the failure class and returns a detail-free 503. Compose uses readiness. `X-App-Version` identifies the build (`APP_VERSION` build argument, default `development`); health checks do not expose credentials or trigger API refresh.
 
 The `.\scripts\Test-P2Compose.ps1` verification passed on 2026-12-10 in a dedicated project using PostgreSQL 19 Alpine: **298 passed, 9 skipped**, with migration drift, reconnection, restart and container-replacement persistence checks passing. The Alpine runtime also became healthy against that database and returned HTTP 200 from `/health/ready`. The checker itself finishes with `down` **without deleting the volume**; the disposable test volume was removed after verification. Changing the Compose project name selects a different volume; deleting the development volume loses the data.
 

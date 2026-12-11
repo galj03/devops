@@ -5,8 +5,6 @@ from unittest.mock import patch
 
 import pytest
 from icalendar import Calendar
-from pycin.api import UpstreamError
-
 from pycinwa.database.catalog import as_event
 
 
@@ -86,12 +84,24 @@ def test_invalid_filters_are_client_errors(web, query):
         fetch.assert_not_called()
 
 
-def test_upstream_timeout_does_not_affect_saved_list(web, sign_in, post_form):
+def test_missing_catalog_data_shows_loading_without_affecting_saved_list(web, sign_in, post_form):
     app, client, store = web
     sign_in(client)
     post_form(client, "/main/api/add-to-watchlist/1")
-    with patch("pycinwa.main.route.get_screenings", side_effect=UpstreamError("synthetic timeout")):
-        assert client.get("/main/").status_code == 503
+
+    def loading_catalog(day, cinema_id):
+        from flask import g
+        g.catalog_refresh = {
+            "date": day.isoformat(), "cinema_id": cinema_id or "", "entries": [{
+                "cinema": "Baseline Cinema", "status": "queued", "last_success": None,
+            }], "pending": True, "failed": False, "stale": False, "last_success": None,
+        }
+        return []
+
+    with patch("pycinwa.main.route.get_screenings", side_effect=loading_catalog):
+        response = client.get("/main/?date=2026-11-07&cinemas=1126")
+        assert response.status_code == 200
+        assert b"Programme data is loading" in response.data
     assert client.get("/watchlist/").status_code == 200
     assert len(Calendar.from_ical(post_form(client, "/watchlist/export").data).walk("VEVENT")) == 1
 

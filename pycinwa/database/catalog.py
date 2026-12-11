@@ -1,18 +1,21 @@
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from flask import current_app, g, has_request_context
-from sqlalchemy import select, update
+from flask import g, has_request_context
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload
 
-from pycin import CINEMAS, fetch_events
-from pycin.api import UpstreamError, local_timestamp
+from pycin import CINEMAS
+from pycin.api import local_timestamp
 from pycinwa.auth import database_engine
-from pycinwa.database import Cinema, FetchState, Movie, Screening, transaction
+from pycinwa.database import Cinema, FetchState, Movie, RefreshJob, Screening, transaction
 from pycinwa.models import models
 
 BUDAPEST = ZoneInfo("Europe/Budapest")
+REFRESH_INTERVAL = timedelta(minutes=15)
+FAILED_JOB_COOLDOWN = timedelta(minutes=5)
 
 
 def day_bounds(day: date) -> tuple[datetime, datetime]:
@@ -40,7 +43,10 @@ def as_event(screening: Screening) -> models.Event:
     return event
 
 
-def store_events(cinema: models.Cinema, day: date, events: list[models.Event]) -> None:
+def store_events(
+    cinema: models.Cinema, day: date, events: list[models.Event],
+    engine: Engine | None = None,
+) -> None:
     now = datetime.now(timezone.utc)
     start, end = day_bounds(day)
     seen = set()
@@ -55,7 +61,7 @@ def store_events(cinema: models.Cinema, day: date, events: list[models.Event]) -
         seen.add(str(event.id))
         if type(event.movie.length) is not int or not 0 < event.movie.length <= 2147483647:
             raise ValueError("Fetched movie duration must be a positive database integer.")
-    with transaction(database_engine()) as db:
+    with transaction(engine if engine is not None else database_engine()) as db:
         db.execute(insert(Cinema).values(id=str(cinema.id), name=cinema.name).on_conflict_do_update(
             index_elements=[Cinema.id], set_={"name": cinema.name},
         ))
@@ -95,31 +101,97 @@ def store_events(cinema: models.Cinema, day: date, events: list[models.Event]) -
         ))
 
 
-def get_screenings(day: date, cinema_id: str | None = None) -> list[models.Event]:
+def _cinemas_for(cinema_id: str | None) -> list[models.Cinema]:
     cinemas = [cinema for cinema in CINEMAS if cinema_id is None or str(cinema.id) == cinema_id]
+    return cinemas
+
+
+def _refresh_snapshot(
+    day: date, cinemas: list[models.Cinema], enqueue: bool,
+) -> dict:
     now = datetime.now(timezone.utc)
-    for cinema in cinemas:
-        with transaction(database_engine()) as db:
-            state = db.get(FetchState, (str(cinema.id), day))
-            last_success = state.last_success_at if state is not None else None
-            fresh = last_success is not None and now - last_success < timedelta(minutes=15)
-        if not fresh:
-            try:
-                events = list(fetch_events([datetime.combine(day, time.min)], [cinema]).select())
-                store_events(cinema, day, events)
-            except UpstreamError:
-                current_app.logger.warning(
-                    "Cinema refresh failed: cinema=%s day=%s cached=%s.",
-                    cinema.id, day, last_success is not None,
+    cinema_ids = [str(cinema.id) for cinema in cinemas]
+    entries = []
+    with transaction(database_engine()) as db:
+        states = {
+            state.cinema_id: state
+            for state in db.scalars(select(FetchState).where(
+                FetchState.cinema_id.in_(cinema_ids), FetchState.local_date == day,
+            ))
+        } if cinema_ids else {}
+        stale = []
+        for cinema in cinemas:
+            state = states.get(str(cinema.id))
+            if state is None or now - state.last_success_at >= REFRESH_INTERVAL:
+                stale.append(cinema)
+
+        if enqueue:
+            retry_before = now - FAILED_JOB_COOLDOWN
+            for cinema in stale:
+                statement = insert(RefreshJob).values(
+                    cinema_id=str(cinema.id),
+                    local_date=day, status="queued", attempts=0,
+                    available_at=now, locked_until=None, lease_token=None,
+                    last_error=None, updated_at=now,
+                ).on_conflict_do_update(
+                    index_elements=[RefreshJob.cinema_id, RefreshJob.local_date],
+                    set_={
+                        "status": "queued", "attempts": 0,
+                        "available_at": now, "locked_until": None,
+                        "lease_token": None, "last_error": None, "updated_at": now,
+                    },
+                    where=or_(
+                        RefreshJob.status == "succeeded",
+                        and_(
+                            RefreshJob.status == "failed",
+                            RefreshJob.updated_at <= retry_before,
+                        ),
+                    ),
                 )
-                if last_success is None:
-                    raise
-                if has_request_context():
-                    warnings = g.setdefault("catalog_warnings", [])
-                    warnings.append({
-                        "cinema": cinema.name, "day": day,
-                        "last_success": last_success.astimezone(BUDAPEST).isoformat(),
-                    })
+                db.execute(statement)
+
+        jobs = {
+            job.cinema_id: job
+            for job in db.scalars(select(RefreshJob).where(
+                RefreshJob.cinema_id.in_([str(cinema.id) for cinema in stale]),
+                RefreshJob.local_date == day,
+            ))
+        } if stale else {}
+        for cinema in stale:
+            state = states.get(str(cinema.id))
+            job = jobs.get(str(cinema.id))
+            entries.append({
+                "cinema": cinema.name,
+                "status": job.status if job else ("queued" if enqueue else "missing"),
+                "last_success": (
+                    state.last_success_at.astimezone(BUDAPEST).isoformat()
+                    if state else None
+                ),
+            })
+
+    return {
+        "date": day.isoformat(),
+        "cinema_id": str(cinemas[0].id) if len(cinemas) == 1 else "",
+        "entries": entries,
+        "pending": any(item["status"] in ("queued", "running") for item in entries),
+        "failed": any(item["status"] == "failed" for item in entries),
+        "stale": any(item["last_success"] is not None for item in entries),
+        "last_success": next(
+            (item["last_success"] for item in entries if item["last_success"]),
+            None,
+        ),
+    }
+
+
+def refresh_status(day: date, cinema_id: str | None = None) -> dict:
+    return _refresh_snapshot(day, _cinemas_for(cinema_id), enqueue=False)
+
+
+def get_screenings(day: date, cinema_id: str | None = None) -> list[models.Event]:
+    cinemas = _cinemas_for(cinema_id)
+    refresh = _refresh_snapshot(day, cinemas, enqueue=True)
+    if has_request_context():
+        g.catalog_refresh = refresh
     start, end = day_bounds(day)
     with transaction(database_engine()) as db:
         statement = select(Screening).options(

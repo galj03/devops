@@ -2,6 +2,7 @@
 {% block title %} Python Cinema Watcher {% endblock %}
 
 {% block content %}
+    {% include "catalog_refresh.html" %}
     <div class="centered">
         <form id="filter-form" action="{{ url_for('main.load_main') }}" method="GET">
             <fieldset>
@@ -107,7 +108,12 @@
                 {% endfor %}
             {% else -%}
                 <tr class="placeholder_tr">
-                    <td colspan="7" class="placeholder_str">There are no events matching your search criteria.
+                    <td colspan="7" class="placeholder_str">
+                        {% if catalog_refresh.pending or (catalog_refresh.failed and not catalog_refresh.stale) %}
+                            Programme data is not available yet.
+                        {% else %}
+                            There are no events matching your search criteria.
+                        {% endif %}
                     </td>
                 </tr>
             {% endif %}

@@ -92,7 +92,10 @@ class Stack:
         return "http://" + address
 
     def start_app(self):
-        self.compose("up", "--detach", "--wait", "--wait-timeout", "90", "--force-recreate", "app")
+        self.compose(
+            "up", "--detach", "--wait", "--wait-timeout", "90",
+            "--force-recreate", "app", "worker",
+        )
         self.url = self.endpoint("app", 8000)
         response = requests.get(self.url + "/health/ready", timeout=5)
         assert response.status_code == 200

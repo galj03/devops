@@ -63,6 +63,7 @@ def test_s1_search_login_watchlist_download(page, stack):
     page.locator('input[name="allCinemas"]').uncheck()
     page.locator('select[name="cinemas"]').select_option("1124")
     page.get_by_role("button", name="Search", exact=True).click()
+    page.locator('td[headers="title"]').first.wait_for(state="visible")
     assert page.locator('td[headers="title"]').count() == 1
     assert "P5 Short Movie" in page.locator('td[headers="title"]').inner_text()
     page.get_by_role("link", name="Sign in to save").click()
@@ -98,13 +99,14 @@ def test_s3_outage_saved_export_and_recovery(page, stack):
     stack.sql("UPDATE fetch_state SET last_success_at = now() - interval '1 hour'")
     stack.mode("error")
     page.goto(stack.url + SEARCH)
-    assert "Showing saved data" in page.get_by_role("alert").inner_text()
+    assert "Showing saved data" in page.locator("#catalog-refresh-status").inner_text()
     assert assert_saved_calendar(page, stack) == uid
     response = page.goto(stack.url + "/main/?date=2026-11-08&cinemas=1124")
-    assert response.status == 503
+    assert response.status == 200
+    assert "Programme data is loading" in page.get_by_role("status").inner_text()
     stack.mode("success")
     page.goto(stack.url + SEARCH)
-    assert page.get_by_role("alert").count() == 0
+    page.locator("#catalog-refresh-status").wait_for(state="detached", timeout=20000)
     assert assert_saved_calendar(page, stack) == uid
 
 

@@ -1,6 +1,6 @@
 from datetime import timedelta, datetime
 
-from flask import Blueprint, render_template
+from flask import Blueprint, g, render_template
 
 from pycinwa.movies.controller import fetch_distinct_movies
 from pycinwa.database.catalog import BUDAPEST
@@ -22,4 +22,7 @@ def load_movies():
     """
     distinct_movies = (
         fetch_distinct_movies(datetime.now(BUDAPEST) + timedelta(days=1)))
-    return render_template("movies.html", movies=distinct_movies)
+    return render_template(
+        "movies.html", movies=distinct_movies,
+        catalog_refresh=g.get("catalog_refresh", {"entries": []}),
+    )

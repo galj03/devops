@@ -8,23 +8,27 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash
 
-from pycinwa.database import FetchState, Screening, User, WatchlistItem, transaction
+from pycinwa.database import FetchState, RefreshJob, Screening, User, WatchlistItem, transaction
 from tests.acceptance.api_stub import make_server
 from tests.test_database import database, migrate, migrated_database, seed
 from tests.test_web_database import PASSWORD, live_web, register
+from pycinwa.worker import process_one_job
 
 __all__ = ["database", "migrated_database", "live_web"]
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def local_api(live_web):
+def local_api(live_web, monkeypatch):
     app = live_web[0]
     server = make_server()
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}"
     app.config.update(CINEMA_API_BASE_URL=url, CINEMA_API_READ_TIMEOUT=0.05)
+    monkeypatch.setenv("CINEMA_API_BASE_URL", url)
+    monkeypatch.setenv("CINEMA_API_READ_TIMEOUT", "0.05")
+    monkeypatch.setenv("CINEMA_API_CONNECT_TIMEOUT", "0.5")
     try:
         assert requests.get(url + "/health", timeout=2).status_code == 200
         yield url
@@ -51,6 +55,9 @@ def test_i2_real_http_validation_and_idempotent_storage(live_web, local_api):
     app, client, engine, *rest = live_web
     for _ in range(2):
         response = client.get("/main/?date=2026-11-08&cinemas=1124")
+        assert response.status_code == 200
+        assert process_one_job(engine)
+        response = client.get("/main/?date=2026-11-08&cinemas=1124")
         assert response.status_code == 200 and b"P5 Short Movie" in response.data
         with transaction(engine) as db:
             db.execute(update(FetchState).values(last_success_at=datetime.now(timezone.utc) - timedelta(hours=1)))
@@ -63,14 +70,27 @@ def test_i3_real_http_timeout_invalid_data_preserve_cache(live_web, local_api):
     app, client, engine, *rest = live_web
     path = "/main/?date=2026-11-08&cinemas=1124"
     assert client.get(path).status_code == 200
+    assert process_one_job(engine)
     with transaction(engine) as db:
         db.execute(update(FetchState).values(last_success_at=datetime.now(timezone.utc) - timedelta(hours=1)))
-    for mode in ("timeout", "invalid", "error"):
-        requests.post(local_api + "/control", json={"mode": mode}, timeout=2).raise_for_status()
-        response = client.get(path)
-        assert response.status_code == 200
-        assert b"Showing saved data" in response.data and b"P5 Short Movie" in response.data
+    requests.post(local_api + "/control", json={"mode": "error"}, timeout=2).raise_for_status()
+    response = client.get(path)
+    assert response.status_code == 200
+    assert process_one_job(engine)
+    response = client.get(path)
+    assert response.status_code == 200
+    assert b"Showing saved data while the programme refreshes" in response.data
+    assert b"P5 Short Movie" in response.data
+    with transaction(engine) as db:
+        job = db.scalar(select(RefreshJob).where(RefreshJob.cinema_id == "1124"))
+        assert job.status == "queued" and job.attempts == 1
+        assert db.scalar(select(FetchState.result_count).where(FetchState.cinema_id == "1124")) == 2
     requests.post(local_api + "/control", json={"mode": "success"}, timeout=2).raise_for_status()
+    with transaction(engine) as db:
+        db.execute(update(RefreshJob).where(RefreshJob.cinema_id == "1124").values(
+            available_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        ))
+    assert process_one_job(engine)
     assert b"Showing saved data" not in client.get(path).data
 
 

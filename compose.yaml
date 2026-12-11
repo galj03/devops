@@ -1,3 +1,6 @@
+x-database-environment: &database_environment
+  DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+
 services:
   app:
     image: ${APP_IMAGE:-pycinwa:local}
@@ -6,7 +9,7 @@ services:
       args:
         APP_VERSION: ${APP_VERSION:-development}
     environment:
-      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+      <<: *database_environment
       SECRET_KEY: ${SECRET_KEY:?Stable session secret is required}
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
     ports:
@@ -28,6 +31,29 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+
+  worker:
+    image: ${APP_IMAGE:-pycinwa:local}
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-development}
+    command: ["python", "-m", "pycinwa.worker"]
+    environment:
+      <<: *database_environment
+      WORKER_POLL_INTERVAL: ${WORKER_POLL_INTERVAL:-1}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+      - outbound
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
 
   db:
     image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
@@ -51,8 +77,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.p2
-    environment: &database_environment
-      DATABASE_URL: postgresql+psycopg://pycinwa:${POSTGRES_PASSWORD:?Database password is required}@db:5432/pycinwa
+    environment:
+      <<: *database_environment
     depends_on:
       db:
         condition: service_healthy
