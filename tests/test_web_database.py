@@ -263,7 +263,8 @@ def test_real_empty_api_success_preserves_watchlist_and_caches_empty_result(live
             patch("pycin.api.requests.get") as get:
         response = client.get("/main/?date=2026-11-07")
         assert response.status_code == 200
-        assert b"Programme data is loading" in response.data
+        assert b"Showing saved data while the programme refreshes" in response.data
+        assert b"Test Movie" in response.data
         get.assert_not_called()
     with patch("pycinwa.worker.CINEMAS", [cinema]), \
             patch("pycinwa.worker.fetch_events", return_value=Query([])):

@@ -47,14 +47,16 @@ def event_for(cinema, external_id="worker-event"):
 
 def queued_job(engine):
     with transaction(engine) as db:
-        return db.scalar(select(RefreshJob))
+        return db.scalar(select(RefreshJob.id))
 
 
 def test_refresh_requests_deduplicate_and_worker_persists_success(worker_catalog):
     app, engine, cinema = worker_catalog
-    job = queued_job(engine)
-    assert job is not None and job.status == "queued" and job.attempts == 0
+    job_id = queued_job(engine)
+    assert job_id is not None
     with transaction(engine) as db:
+        job = db.get(RefreshJob, job_id)
+        assert job.status == "queued" and job.attempts == 0
         assert db.scalar(select(func.count()).select_from(RefreshJob)) == 1
 
     event = event_for(cinema)
@@ -63,7 +65,7 @@ def test_refresh_requests_deduplicate_and_worker_persists_success(worker_catalog
         assert process_one_job(engine)
 
     with transaction(engine) as db:
-        job = db.get(RefreshJob, job.id)
+        job = db.get(RefreshJob, job_id)
         assert job.status == "succeeded" and job.attempts == 1
         assert job.lease_token is None and job.locked_until is None
         state = db.get(FetchState, (str(cinema.id), REFRESH_DATE))
@@ -77,18 +79,19 @@ def test_refresh_requests_deduplicate_and_worker_persists_success(worker_catalog
 
 def test_worker_retries_upstream_failures_and_stops_after_limit(worker_catalog):
     app, engine, cinema = worker_catalog
-    job = queued_job(engine)
+    job_id = queued_job(engine)
+    assert job_id is not None
     failure = UpstreamError("synthetic upstream outage")
     with patch("pycinwa.worker.CINEMAS", [cinema]), \
             patch("pycinwa.worker.fetch_events", side_effect=failure):
         for attempt in range(1, MAX_ATTEMPTS + 1):
             with transaction(engine) as db:
                 db.execute(update(RefreshJob).where(
-                    RefreshJob.id == job.id,
+                    RefreshJob.id == job_id,
                 ).values(available_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
             assert process_one_job(engine)
             with transaction(engine) as db:
-                current = db.get(RefreshJob, job.id)
+                current = db.get(RefreshJob, job_id)
                 assert current.attempts == attempt
                 assert current.last_error == "UpstreamError"
                 assert current.status == ("failed" if attempt == MAX_ATTEMPTS else "queued")
@@ -96,16 +99,17 @@ def test_worker_retries_upstream_failures_and_stops_after_limit(worker_catalog):
     with app.app_context():
         get_screenings(REFRESH_DATE, str(cinema.id))
     with transaction(engine) as db:
-        current = db.get(RefreshJob, job.id)
+        current = db.get(RefreshJob, job_id)
         assert current.status == "failed" and current.attempts == MAX_ATTEMPTS
 
 
 def test_worker_reclaims_expired_lease(worker_catalog):
     _, engine, cinema = worker_catalog
-    job = queued_job(engine)
+    job_id = queued_job(engine)
+    assert job_id is not None
     with transaction(engine) as db:
         db.execute(update(RefreshJob).where(
-            RefreshJob.id == job.id,
+            RefreshJob.id == job_id,
         ).values(
             status="running", attempts=1,
             locked_until=datetime.now(timezone.utc) - timedelta(seconds=1),
@@ -116,7 +120,7 @@ def test_worker_reclaims_expired_lease(worker_catalog):
             patch("pycinwa.worker.fetch_events", return_value=Query([event])):
         assert process_one_job(engine)
     with transaction(engine) as db:
-        reclaimed = db.get(RefreshJob, job.id)
+        reclaimed = db.get(RefreshJob, job_id)
         assert reclaimed.status == "succeeded"
         assert reclaimed.attempts == 2
         assert reclaimed.lease_token is None
