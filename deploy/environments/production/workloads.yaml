@@ -1,0 +1,294 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pycinwa-migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: '0'
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: migrate
+        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 384Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        command:
+        - python
+        - -c
+        - "import hashlib, json, os\nfrom pathlib import Path\nfrom alembic import\
+          \ command\nfrom alembic.config import Config\nfrom sqlalchemy import create_engine,\
+          \ text\nexpected = json.loads(os.environ[\"MIGRATION_HASHES\"])\nactual\
+          \ = {p.name: hashlib.sha256(p.read_bytes().replace(b\"\\r\\n\", b\"\\n\"\
+          )).hexdigest() for p in Path(\"migrations/versions\").glob(\"*.py\")}\n\
+          if actual != expected:\n    raise RuntimeError(\"Image migration files differ\
+          \ from the approved release\")\nengine = create_engine(os.environ[\"DATABASE_URL\"\
+          ], hide_parameters=True)\nwith engine.begin() as connection:\n    connection.execute(text(\"\
+          SET LOCAL lock_timeout = '60s'\"))\n    connection.execute(text(\"SELECT\
+          \ pg_advisory_xact_lock(7007)\"))\n    exists = connection.scalar(text(\"\
+          SELECT to_regclass('alembic_version')\"))\n    revision = connection.scalar(text(\"\
+          SELECT version_num FROM alembic_version\")) if exists else None\n    if\
+          \ revision not in (None, \"0001\", \"0002\", \"0003\"):\n        raise RuntimeError(\"\
+          Unsupported database schema; downgrade is forbidden\")\n    config = Config(\"\
+          alembic.ini\")\n    config.attributes[\"connection\"] = connection\n   \
+          \ command.upgrade(config, \"head\")\nengine.dispose()\n"
+        envFrom:
+        - secretRef:
+            name: pycinwa-runtime
+        env:
+        - name: MIGRATION_HASHES
+          value: '{"0001_initial_schema.py": "62f73d34992b284b080c082354a94db097d9a78a07107daf83f788902ea0d478",
+            "0002_auth_rate_limits.py": "ae6515674d2d36809ea2f719fa6441bf89c6eacd922e6ed03ab274e5f8e46c66",
+            "0003_refresh_jobs.py": "fdd3e89e78592134d73c4fe93221b8b8ee1a321751e991af2454ddd17aad4b7a"}'
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 32Mi
+      restartPolicy: Never
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pycinwa
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  selector:
+    app: pycinwa
+  ports:
+  - port: 8000
+    targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pycinwa
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  progressDeadlineSeconds: 180
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: pycinwa
+  template:
+    metadata:
+      labels:
+        app: pycinwa
+      annotations:
+        pycinwa/source-commit: 807f963ad5115b7306f59c3e1413874823aac8e2
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: app
+        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 384Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - secretRef:
+            name: pycinwa-runtime
+        env:
+        - name: SESSION_COOKIE_SECURE
+          value: 'false'
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: 8000
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: 8000
+          periodSeconds: 10
+        startupProbe:
+          httpGet:
+            path: /health/live
+            port: 8000
+          periodSeconds: 3
+          failureThreshold: 40
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 32Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pycinwa-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: '1'
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  progressDeadlineSeconds: 180
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: pycinwa-worker
+  template:
+    metadata:
+      labels:
+        app: pycinwa-worker
+      annotations:
+        pycinwa/source-commit: 807f963ad5115b7306f59c3e1413874823aac8e2
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: worker
+        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 384Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        command:
+        - python
+        - -m
+        - pycinwa.worker
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: pycinwa-runtime
+              key: DATABASE_URL
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 32Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pycinwa-verify
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/sync-wave: '2'
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: verify
+        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        imagePullPolicy: IfNotPresent
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 384Mi
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        command:
+        - python
+        - -c
+        - "import json, os, urllib.request\nwith urllib.request.urlopen(\"http://pycinwa:8000/health/ready\"\
+          , timeout=5) as response:\n    if response.headers.get(\"X-App-Version\"\
+          ) != os.environ[\"EXPECTED_COMMIT\"] or json.load(response) != {\"status\"\
+          : \"ok\"}:\n        raise RuntimeError(\"Deployed version/readiness differs\
+          \ from desired release\")\n"
+        env:
+        - name: EXPECTED_COMMIT
+          value: 807f963ad5115b7306f59c3e1413874823aac8e2
+      volumes:
+      - name: tmp
+        emptyDir:
+          medium: Memory
+          sizeLimit: 32Mi
+      restartPolicy: Never
