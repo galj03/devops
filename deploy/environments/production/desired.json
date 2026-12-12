@@ -5,48 +5,6 @@
       "system": 7,
       "unit": 9
     },
-    "commit": "807f963ad5115b7306f59c3e1413874823aac8e2",
-    "evidence_sha256": {
-      "image-inspect.json": "c08391555f0028228b8762f8a76d0b53ac2595424f750cbf7af254d1b6c1e104",
-      "image-vulnerabilities.json": "dd39226d40567ed3dd17538fea56839faf0c77aafe2678fd5262af772f8d0fcd",
-      "integration/integration.xml": "c880c50845cb66ab01cdab3e42b0306e03c0c9bb99bfc034f9df9ea7d74febd0",
-      "offline/unit.xml": "6acf8abd18c37f2372f70c8bf7f557541b3c774793eef15456f87c3ce5c3d15f",
-      "published-digests.json": "8c87057f3b37cf0055c0f94e5bb3bda6d93ce626008e16b92dba81054633853d",
-      "registry-manifest.json": "a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08",
-      "sbom.cdx.json": "4b5916d6e40ae820fd701fd8d937464d3ef1b58b0670dcb1c2fa7b9c579d6e72",
-      "source/source-secrets.json": "6594a6c538568437c2aaf93dd61c5d469002f3d9ea98387c069ad30eb77ea35e",
-      "source/source-vulnerabilities.json": "241e155ca7faaa681e0d5477aab56a909d5c3b7a992a369616ba21ce18e431d3",
-      "system.xml": "b86cdd22facf33d320238e967735cc9a37e5bb946a33f06579730ffef9387d7b"
-    },
-    "image_id": "sha256:16e082ea730cf87251c3612f6c2e8aa176fa69c1d111cdcdf5b98beba72c6c4c",
-    "image_reference": "ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08",
-    "policy": {
-      "blocking_severities": [
-        "CRITICAL",
-        "HIGH"
-      ],
-      "exceptions": [],
-      "ignore_unfixed": false
-    },
-    "run_url": "https://github.com/galj03/devops/actions/runs/48885736392",
-    "scanner_version": "0.76.2",
-    "schema": {
-      "migrations_sha256": {
-        "0001_initial_schema.py": "62f73d34992b284b080c082354a94db097d9a78a07107daf83f788902ea0d478",
-        "0002_auth_rate_limits.py": "ae6515674d2d36809ea2f719fa6441bf89c6eacd922e6ed03ab274e5f8e46c66",
-        "0003_refresh_jobs.py": "fdd3e89e78592134d73c4fe93221b8b8ee1a321751e991af2454ddd17aad4b7a"
-      },
-      "revision": "0003"
-    },
-    "schema_version": 1,
-    "status": "published"
-  },
-  "release": {
-    "acceptance": {
-      "integration": 8,
-      "system": 7,
-      "unit": 9
-    },
     "commit": "76a1a729992be917e143b59ea5475bc9cc6d69fc",
     "evidence_sha256": {
       "image-inspect.json": "21d4c430ea4d02bf806561d67d051e44b7a8f7c74fb447dfa698e2f7f22aca47",
@@ -71,6 +29,48 @@
       "ignore_unfixed": false
     },
     "run_url": "https://github.com/galj03/devops/actions/runs/48972467984",
+    "scanner_version": "0.76.2",
+    "schema": {
+      "migrations_sha256": {
+        "0001_initial_schema.py": "62f73d34992b284b080c082354a94db097d9a78a07107daf83f788902ea0d478",
+        "0002_auth_rate_limits.py": "ae6515674d2d36809ea2f719fa6441bf89c6eacd922e6ed03ab274e5f8e46c66",
+        "0003_refresh_jobs.py": "fdd3e89e78592134d73c4fe93221b8b8ee1a321751e991af2454ddd17aad4b7a"
+      },
+      "revision": "0003"
+    },
+    "schema_version": 1,
+    "status": "published"
+  },
+  "release": {
+    "acceptance": {
+      "integration": 8,
+      "system": 7,
+      "unit": 9
+    },
+    "commit": "807f963ad5115b7306f59c3e1413874823aac8e2",
+    "evidence_sha256": {
+      "image-inspect.json": "c08391555f0028228b8762f8a76d0b53ac2595424f750cbf7af254d1b6c1e104",
+      "image-vulnerabilities.json": "dd39226d40567ed3dd17538fea56839faf0c77aafe2678fd5262af772f8d0fcd",
+      "integration/integration.xml": "c880c50845cb66ab01cdab3e42b0306e03c0c9bb99bfc034f9df9ea7d74febd0",
+      "offline/unit.xml": "6acf8abd18c37f2372f70c8bf7f557541b3c774793eef15456f87c3ce5c3d15f",
+      "published-digests.json": "8c87057f3b37cf0055c0f94e5bb3bda6d93ce626008e16b92dba81054633853d",
+      "registry-manifest.json": "a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08",
+      "sbom.cdx.json": "4b5916d6e40ae820fd701fd8d937464d3ef1b58b0670dcb1c2fa7b9c579d6e72",
+      "source/source-secrets.json": "6594a6c538568437c2aaf93dd61c5d469002f3d9ea98387c069ad30eb77ea35e",
+      "source/source-vulnerabilities.json": "241e155ca7faaa681e0d5477aab56a909d5c3b7a992a369616ba21ce18e431d3",
+      "system.xml": "b86cdd22facf33d320238e967735cc9a37e5bb946a33f06579730ffef9387d7b"
+    },
+    "image_id": "sha256:16e082ea730cf87251c3612f6c2e8aa176fa69c1d111cdcdf5b98beba72c6c4c",
+    "image_reference": "ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08",
+    "policy": {
+      "blocking_severities": [
+        "CRITICAL",
+        "HIGH"
+      ],
+      "exceptions": [],
+      "ignore_unfixed": false
+    },
+    "run_url": "https://github.com/galj03/devops/actions/runs/48885736392",
     "scanner_version": "0.76.2",
     "schema": {
       "migrations_sha256": {
