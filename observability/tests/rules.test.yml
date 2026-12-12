@@ -1,0 +1,195 @@
+# promtool test rules observability/tests/rules.test.yml
+# Synthetic series prove the numeric SLI contract without any running service.
+rule_files:
+  - ../rules.yml
+evaluation_interval: 5s
+
+tests:
+  - name: healthy traffic gives rate, zero error ratio and an interpolated p95
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200",le="0.05"}'
+        values: '0+40x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200",le="0.1"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200",le="+Inf"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: pycinwa:watchlist_request_rate
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_request_rate', value: 10}
+      - expr: pycinwa:watchlist_error_ratio
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_error_ratio', value: 0}
+      - expr: pycinwa:watchlist_latency_p95_seconds
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_latency_p95_seconds', value: 0.08750000000000001}
+    alert_rule_test:
+      - {eval_time: 100s, alertname: WatchlistAvailabilityBelowSLO, exp_alerts: []}
+      - {eval_time: 100s, alertname: WatchlistLatencyAboveSLO, exp_alerts: []}
+
+  - name: instances are weighted by their traffic and a 20 percent failure share alerts
+    interval: 5s
+    input_series:
+      # Two worker processes with very different traffic: 40/s and 1/s successes, 10/s failures on the busy one.
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",instance="busy",http_route="/watchlist/export",http_response_status_code="200"}'
+        values: '0+200x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",instance="busy",http_route="/watchlist/export",http_response_status_code="503"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",instance="idle",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+5x20'
+    promql_expr_test:
+      - expr: pycinwa:watchlist_error_ratio
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_error_ratio', value: 0.19607843137254902}
+    alert_rule_test:
+      - eval_time: 100s
+        alertname: WatchlistAvailabilityBelowSLO
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Saved watchlist requests fail more often than the 99% availability objective allows."}
+
+  - name: redirects, client errors and other routes are not business requests
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="302"}'
+        values: '0+100x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="400"}'
+        values: '0+100x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="unmatched",http_response_status_code="404"}'
+        values: '0+100x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/main/",http_response_status_code="503"}'
+        values: '0+100x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: pycinwa:watchlist_request_rate
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_request_rate', value: 10}
+      - expr: pycinwa:watchlist_error_ratio
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_error_ratio', value: 0}
+      - expr: pycinwa:search_error_ratio
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:search_error_ratio', value: 1}
+
+  - name: no traffic means zero rate but no ratio and no quantile, never zero errors
+    interval: 5s
+    input_series:
+      - series: 'up{job="pycinwa-metrics",instance="otel-collector:8889"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: pycinwa:watchlist_request_rate
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_request_rate', value: 0}
+      - {expr: pycinwa:watchlist_error_ratio, eval_time: 100s, exp_samples: []}
+      - {expr: pycinwa:watchlist_latency_p95_seconds, eval_time: 100s, exp_samples: []}
+      - {expr: pycinwa:search_error_ratio, eval_time: 100s, exp_samples: []}
+      - {expr: pycinwa:external_api_error_ratio, eval_time: 100s, exp_samples: []}
+      - {expr: pycinwa:external_api_fetch_p95_seconds, eval_time: 100s, exp_samples: []}
+
+  - name: a series that stopped growing yields no ratio instead of zero errors
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+50x5 250x15'
+    promql_expr_test:
+      - {expr: pycinwa:watchlist_error_ratio, eval_time: 100s, exp_samples: []}
+      - expr: pycinwa:watchlist_request_rate
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_request_rate', value: 0}
+
+  - name: counter resets from a restarted process are not negative traffic
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+50x10 0+50x10'
+    promql_expr_test:
+      - expr: pycinwa:watchlist_request_rate
+        eval_time: 65s
+        exp_samples:
+          - {labels: 'pycinwa:watchlist_request_rate', value: 8}
+
+  - name: slow responses alert on the latency objective
+    interval: 5s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/main/",http_response_status_code="200"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/main/",http_response_status_code="200",le="1"}'
+        values: '0+10x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/main/",http_response_status_code="200",le="2.5"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route="/main/",http_response_status_code="200",le="+Inf"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: pycinwa:search_latency_p95_seconds
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:search_latency_p95_seconds', value: 2.40625}
+    alert_rule_test:
+      - eval_time: 100s
+        alertname: SearchLatencyAboveSLO
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Search p95 latency exceeds 1 second."}
+
+  - name: failed Cinema City fetches alert while saved watchlists stay healthy
+    interval: 5s
+    input_series:
+      - series: 'pycinwa_external_api_fetches_total{job="pycinwa-worker",outcome="error"}'
+        values: '0+5x20'
+      - series: 'pycinwa_external_api_fetches_total{job="pycinwa-worker",outcome="success"}'
+        values: '0+0x20'
+      - series: 'http_server_request_duration_seconds_count{job="pycinwa-web",http_route="/watchlist/",http_response_status_code="200"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: pycinwa:external_api_error_ratio
+        eval_time: 100s
+        exp_samples:
+          - {labels: 'pycinwa:external_api_error_ratio', value: 1}
+    alert_rule_test:
+      - eval_time: 100s
+        alertname: ExternalApiFailing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Worker fetches from Cinema City fail more often than the 95% success objective allows; saved watchlists stay available."}
+      - {eval_time: 100s, alertname: WatchlistAvailabilityBelowSLO, exp_alerts: []}
+
+  - name: silent telemetry raises TelemetryMissing for every missing source
+    interval: 5s
+    input_series:
+      - series: 'up{job="otel-collector",instance="otel-collector:8888"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 100s
+        alertname: TelemetryMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, job: pycinwa-metrics}
+            exp_annotations: &missing {summary: "Application metrics are not arriving; ratios and quantiles cannot be trusted."}
+          - exp_labels: {severity: critical, job: pycinwa-web}
+            exp_annotations: *missing
+          - exp_labels: {severity: critical, job: pycinwa-worker}
+            exp_annotations: *missing
+
+  - name: complete telemetry keeps TelemetryMissing silent
+    interval: 5s
+    input_series:
+      - series: 'up{job="pycinwa-metrics",instance="otel-collector:8889"}'
+        values: '1x20'
+      - series: 'target_info{job="pycinwa-web",instance="web-1"}'
+        values: '1x20'
+      - series: 'target_info{job="pycinwa-worker",instance="worker-1"}'
+        values: '1x20'
+    alert_rule_test:
+      - {eval_time: 100s, alertname: TelemetryMissing, exp_alerts: []}

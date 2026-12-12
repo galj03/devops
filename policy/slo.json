@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "notes": "Single source of truth for the P9 SLIs/SLOs. observability/rules.yml, the Grafana dashboard and the load tests are checked against these values by tests/test_p9_observability.py. Targets come from docs/fejlesztesi-terv.md section 8.3; the external API objectives are an unconfirmed proposal (plan section 12).",
+  "measurement": {
+    "job": "pycinwa-web",
+    "worker_job": "pycinwa-worker",
+    "rate_window_seconds": 30,
+    "scrape_interval_seconds": 5,
+    "export_interval_seconds": 5,
+    "latency_bucket_edge_seconds": 1.0
+  },
+  "slis": {
+    "watchlist": {
+      "routes": ["/watchlist/", "/watchlist/export"],
+      "eligible_status": "2..|5..",
+      "good_status": "2..",
+      "availability_objective": 0.99,
+      "latency_p95_objective_seconds": 1.0
+    },
+    "search": {
+      "routes": ["/main/", "/movies/"],
+      "eligible_status": "2..|5..",
+      "good_status": "2..",
+      "availability_objective": 0.99,
+      "latency_p95_objective_seconds": 1.0
+    },
+    "external_api": {
+      "success_objective": 0.95,
+      "fetch_p95_objective_seconds": 5.0
+    }
+  },
+  "alerts": {
+    "min_request_rate_per_second": 0.2,
+    "for_seconds": 15,
+    "severity": "classroom"
+  },
+  "load": {
+    "accounts": 4,
+    "baseline": {"virtual_users": 2, "seconds": 20},
+    "peak": {"virtual_users": 24, "seconds": 60},
+    "fault": {"virtual_users": 12, "seconds": 30},
+    "recovery": {"virtual_users": 12, "seconds": 30},
+    "think_time_seconds": 0.05,
+    "mix": {"watchlist": 55, "export": 10, "search": 25, "modify": 10},
+    "client_error_budget": 0.01,
+    "server_client_count_tolerance": 0.02,
+    "ready_timeout_seconds": 180
+  }
+}

@@ -14,8 +14,10 @@ TRIVY_VERSION = "0.76.2"
 SEVERITIES = {"UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"}
 BLOCKING = {"HIGH", "CRITICAL"}
 DIGEST = r"sha256:[0-9a-f]{64}"
+SLO_POLICY = Path(__file__).resolve().parents[1] / "policy" / "slo.json"
 EVIDENCE = (
     "offline/unit.xml", "integration/integration.xml", "system.xml",
+    "load/load.xml", "load/summary.json",
     "source/source-vulnerabilities.json", "source/source-secrets.json",
     "image-inspect.json", "image-vulnerabilities.json", "sbom.cdx.json",
 )
@@ -152,6 +154,32 @@ def registry_reference(directory: Path, repository: str, image: str) -> str:
     return references[0]
 
 
+def check_load_summary(path: Path) -> None:
+    """Fail closed unless the recorded load run met the committed SLO policy in every phase."""
+    summary = object_value(read_json(path))
+    policy = object_value(read_json(SLO_POLICY))
+    if summary.get("policy") != policy:
+        raise ValueError("Load summary was produced under a different SLO policy than the committed one.")
+    phases = object_value(summary.get("phases"))
+    if set(phases) != {"baseline", "peak", "fault", "recovery"}:
+        raise ValueError("Load summary must contain exactly the baseline, peak, fault and recovery phases.")
+    for name, phase in phases.items():
+        for group in ("watchlist", "search"):
+            objective = object_value(object_value(policy["slis"]).get(group))
+            for side in ("client", "server"):
+                data = object_value(object_value(phase.get(side)).get(group))
+                availability, p95 = data.get("availability"), data.get("p95_seconds")
+                if not isinstance(availability, (int, float)) or not isinstance(p95, (int, float)):
+                    raise ValueError(f"Load {name}/{group}/{side}: missing SLI data.")
+                if availability < objective["availability_objective"] or p95 > objective["latency_p95_objective_seconds"]:
+                    raise ValueError(f"Load {name}/{group}/{side}: objective missed.")
+    fetches = object_value(object_value(phases["fault"]).get("external_fetches"))
+    if not fetches.get("error", 0) > 0 or not object_value(object_value(phases["recovery"]).get("external_fetches")).get("success", 0) > 0:
+        raise ValueError("Load summary lacks the controlled outage and the recovery.")
+    if summary.get("firing_after_recovery") != []:
+        raise ValueError("Alerts were still firing after recovery.")
+
+
 def release_manifest(directory: Path, commit: str, image: str, run_url: str, repository: str | None = None) -> dict:
     if not re.fullmatch(r"[0-9a-f]{40}", commit) or not re.fullmatch(DIGEST, image):
         raise ValueError("A full source commit and immutable local image ID are required.")
@@ -165,12 +193,15 @@ def release_manifest(directory: Path, commit: str, image: str, run_url: str, rep
         raise ValueError("Image revision label and runtime version must match the source commit.")
     for category, relative in (
         ("unit", "offline/unit.xml"), ("integration", "integration/integration.xml"), ("system", "system.xml"),
+        ("load", "load/load.xml"),
     ):
         check_report(directory / relative, category)
-    properties = ElementTree.parse(directory / "system.xml").findall(".//testsuite/properties/property")
-    for key, value in (("p6_image_id", image), ("p6_commit", commit)):
-        if [prop.get("value") for prop in properties if prop.get("name") == key] != [value]:
-            raise ValueError("System report must identify the tested candidate and commit exactly once.")
+    check_load_summary(directory / "load/summary.json")
+    for report in ("system.xml", "load/load.xml"):
+        properties = ElementTree.parse(directory / report).findall(".//testsuite/properties/property")
+        for key, value in (("p6_image_id", image), ("p6_commit", commit)):
+            if [prop.get("value") for prop in properties if prop.get("name") == key] != [value]:
+                raise ValueError(f"{report} must identify the tested candidate and commit exactly once.")
     check_vulnerabilities(object_value(read_json(directory / "source/source-vulnerabilities.json")), "repository")
     secrets = object_value(read_json(directory / "source/source-secrets.json"))
     if secrets.get("scanner_version") != TRIVY_VERSION or type(secrets.get("finding_count")) is not int or secrets["finding_count"] != 0:
@@ -183,7 +214,7 @@ def release_manifest(directory: Path, commit: str, image: str, run_url: str, rep
         "status": "published" if reference else "tested-not-published", "run_url": run_url,
         "scanner_version": TRIVY_VERSION,
         "policy": {"blocking_severities": sorted(BLOCKING), "ignore_unfixed": False, "exceptions": []},
-        "acceptance": {"unit": 9, "integration": 8, "system": 7},
+        "acceptance": {"unit": 9, "integration": 8, "system": 7, "load": 10},
         "schema": schema_contract(),
         "evidence_sha256": {name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in files},
     }

@@ -1,0 +1,76 @@
+groups:
+  # SLIs for the objectives in policy/slo.json (development plan 8.3). All use a 30 s window
+  # (lab value; it is not a monthly availability claim). Eligible requests are 2xx and 5xx:
+  # 3xx redirects (anonymous users), 4xx client errors and unmatched routes are not counted.
+  # Without traffic the rate is 0, but the ratio and the quantile have no value at all:
+  # missing data is never reported as "no errors" or as a latency.
+  - name: pycinwa_sli
+    interval: 5s
+    rules:
+      - record: pycinwa:watchlist_request_rate
+        expr: sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/watchlist/|/watchlist/export",http_response_status_code=~"2..|5.."}[30s])) or vector(0)
+      - record: pycinwa:watchlist_error_ratio
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/watchlist/|/watchlist/export",http_response_status_code=~"5.."}[30s])) or vector(0)) / (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/watchlist/|/watchlist/export",http_response_status_code=~"2..|5.."}[30s])) > 0)
+      - record: pycinwa:watchlist_latency_p95_seconds
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route=~"/watchlist/|/watchlist/export",http_response_status_code=~"2.."}[30s]))) and on() (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/watchlist/|/watchlist/export",http_response_status_code=~"2.."}[30s])) > 0)
+
+      - record: pycinwa:search_request_rate
+        expr: sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/main/|/movies/",http_response_status_code=~"2..|5.."}[30s])) or vector(0)
+      - record: pycinwa:search_error_ratio
+        expr: (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/main/|/movies/",http_response_status_code=~"5.."}[30s])) or vector(0)) / (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/main/|/movies/",http_response_status_code=~"2..|5.."}[30s])) > 0)
+      - record: pycinwa:search_latency_p95_seconds
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job="pycinwa-web",http_route=~"/main/|/movies/",http_response_status_code=~"2.."}[30s]))) and on() (sum(rate(http_server_request_duration_seconds_count{job="pycinwa-web",http_route=~"/main/|/movies/",http_response_status_code=~"2.."}[30s])) > 0)
+
+      # The search pages read only the database; Cinema City is reached by the worker.
+      - record: pycinwa:external_api_fetch_rate
+        expr: sum(rate(pycinwa_external_api_fetches_total{job="pycinwa-worker"}[30s])) or vector(0)
+      - record: pycinwa:external_api_error_ratio
+        expr: (sum(rate(pycinwa_external_api_fetches_total{job="pycinwa-worker",outcome="error"}[30s])) or vector(0)) / (sum(rate(pycinwa_external_api_fetches_total{job="pycinwa-worker"}[30s])) > 0)
+      - record: pycinwa:external_api_fetch_p95_seconds
+        expr: histogram_quantile(0.95, sum by (le) (rate(pycinwa_external_api_fetch_duration_seconds_bucket{job="pycinwa-worker"}[30s]))) and on() (sum(rate(pycinwa_external_api_fetch_duration_seconds_count{job="pycinwa-worker"}[30s])) > 0)
+
+  - name: pycinwa_alerts
+    interval: 5s
+    rules:
+      - alert: WatchlistAvailabilityBelowSLO
+        expr: (pycinwa:watchlist_error_ratio > 0.01) and (pycinwa:watchlist_request_rate > 0.2)
+        for: 15s
+        labels: {severity: critical}
+        annotations: {summary: "Saved watchlist requests fail more often than the 99% availability objective allows."}
+      - alert: WatchlistLatencyAboveSLO
+        expr: (pycinwa:watchlist_latency_p95_seconds > 1) and (pycinwa:watchlist_request_rate > 0.2)
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: "Saved watchlist p95 latency exceeds 1 second."}
+      - alert: SearchAvailabilityBelowSLO
+        expr: (pycinwa:search_error_ratio > 0.01) and (pycinwa:search_request_rate > 0.2)
+        for: 15s
+        labels: {severity: critical}
+        annotations: {summary: "Search and movie page requests fail more often than the 99% availability objective allows."}
+      - alert: SearchLatencyAboveSLO
+        expr: (pycinwa:search_latency_p95_seconds > 1) and (pycinwa:search_request_rate > 0.2)
+        for: 15s
+        labels: {severity: warning}
+        annotations: {summary: "Search p95 latency exceeds 1 second."}
+      - alert: ExternalApiFailing
+        expr: (pycinwa:external_api_error_ratio > 0.05) and (pycinwa:external_api_fetch_rate > 0.1)
+        for: 10s
+        keep_firing_for: 30s
+        labels: {severity: warning}
+        annotations: {summary: "Worker fetches from Cinema City fail more often than the 95% success objective allows; saved watchlists stay available."}
+      - alert: DatabaseErrors
+        expr: sum(rate(pycinwa_database_errors_total[30s])) > 0
+        for: 10s
+        labels: {severity: critical}
+        annotations: {summary: "Database operations or readiness checks are failing."}
+      - alert: ExportFailures
+        expr: sum(rate(pycinwa_watchlist_exports_total{outcome="error"}[30s])) > 0
+        for: 10s
+        labels: {severity: warning}
+        annotations: {summary: "ICS exports end in unexpected errors."}
+      # An absent source is not a healthy source: this fires when scraping, the collector or either process is silent.
+      - alert: TelemetryMissing
+        expr: absent(up{job="pycinwa-metrics"}) or (up{job="pycinwa-metrics"} == 0) or absent(target_info{job="pycinwa-web"}) or absent(target_info{job="pycinwa-worker"})
+        for: 15s
+        labels: {severity: critical}
+        annotations: {summary: "Application metrics are not arriving; ratios and quantiles cannot be trusted."}

@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -40,6 +40,16 @@ def acceptance_xml(prefix, count, properties=""):
     ) + "</testsuite></testsuites>"
 
 
+def load_summary():
+    policy = json.loads((ROOT / "policy/slo.json").read_text(encoding="utf-8"))
+    sli = {"requests": 100, "eligible": 100, "availability": 1.0, "p95_seconds": 0.05}
+    phase = {"client": {"watchlist": sli, "search": sli}, "server": {"watchlist": sli, "search": sli},
+             "external_fetches": {"success": 5.0, "error": 0.0}}
+    phases = {name: json.loads(json.dumps(phase)) for name in ("baseline", "peak", "fault", "recovery")}
+    phases["fault"]["external_fetches"] = {"success": 0.0, "error": 9.0}
+    return {"policy": policy, "phases": phases, "firing_after_recovery": []}
+
+
 @pytest.fixture
 def evidence(tmp_path):
     write_json(tmp_path / "source/source-vulnerabilities.json", scan())
@@ -57,11 +67,14 @@ def evidence(tmp_path):
         ]}},
         "components": [{"name": "Flask"}, {"name": "sqlalchemy"}],
     })
-    for relative, prefix, count in (("offline/unit.xml", "u", 9), ("integration/integration.xml", "i", 8), ("system.xml", "s", 7)):
+    for relative, prefix, count in (
+        ("offline/unit.xml", "u", 9), ("integration/integration.xml", "i", 8), ("system.xml", "s", 7), ("load/load.xml", "l", 10),
+    ):
         path = tmp_path / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         properties = f'<property name="p6_image_id" value="{IMAGE}"/><property name="p6_commit" value="{COMMIT}"/>'
-        path.write_text(acceptance_xml(prefix, count, properties if prefix == "s" else ""), encoding="utf-8")
+        path.write_text(acceptance_xml(prefix, count, properties if prefix in "sl" else ""), encoding="utf-8")
+    write_json(tmp_path / "load/summary.json", load_summary())
     return tmp_path
 
 
@@ -127,7 +140,7 @@ def test_complete_candidate_is_not_mislabeled_as_published(evidence):
     result = release_manifest(evidence, COMMIT, IMAGE, RUN_URL)
     assert result["status"] == "tested-not-published" and result["image_reference"] is None
     assert result["commit"] == COMMIT and result["image_id"] == IMAGE
-    assert result["acceptance"] == {"unit": 9, "integration": 8, "system": 7}
+    assert result["acceptance"] == {"unit": 9, "integration": 8, "system": 7, "load": 10}
     assert result["policy"] == {"blocking_severities": ["CRITICAL", "HIGH"], "ignore_unfixed": False, "exceptions": []}
     assert set(result["evidence_sha256"]) == set(EVIDENCE)
     for name in EVIDENCE:
@@ -154,6 +167,13 @@ def test_every_required_evidence_file_is_mandatory(evidence, missing):
     ("system.xml", COMMIT, "c" * 40),
     ("system.xml", "p6_image_id", "missing"),
     ("system.xml", 'name="test_s7_case"', 'name="test_s6_case"'),
+    ("load/load.xml", "p6_commit", "missing"),
+    ("load/load.xml", 'name="test_l10_case"', 'name="test_l9_case"'),
+    ("load/summary.json", '"availability": 1.0', '"availability": 0.5'),
+    ("load/summary.json", '"p95_seconds": 0.05', '"p95_seconds": 1.5'),
+    ("load/summary.json", '"error": 9.0', '"error": 0.0'),
+    ("load/summary.json", '"firing_after_recovery": []', '"firing_after_recovery": ["TelemetryMissing"]'),
+    ("load/summary.json", '"availability_objective": 0.99', '"availability_objective": 0.5'),
     ("integration/integration.xml", "/>", "><skipped/></testcase>"),
 ])
 def test_wrong_or_unsuccessful_evidence_blocks_release(evidence, relative, old, new):
@@ -287,13 +307,16 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     assert jobs["integration"]["if"] == expected_condition
     assert jobs["system"]["if"] == expected_condition
     first_round = ["unit", "worker-unit", "lint", "offline-regression", "source-security"]
-    assert jobs["build-image"]["needs"] == first_round
+    assert jobs["build-image"]["needs"] == first_round + ["observability-check"]
+    assert "needs" not in jobs["observability-check"]
+    assert jobs["load-test"]["needs"] == "build-image" and jobs["load-test"]["if"] == expected_condition
+    assert jobs["load-test"]["env"]["P9_RUN_LOAD"] == "1"
     worker_unit = next(step for step in jobs["worker-unit"]["steps"] if step.get("name") == "Worker unit tests")
     assert "tests/test_worker.py" in worker_unit["run"]
     assert "needs" not in jobs["worker-unit"]
     assert jobs["image-security"]["needs"] == "build-image"
     assert jobs["integration"]["needs"] == "build-image"
-    assert jobs["system"]["needs"] == ["integration", "image-security", "opentofu-check"]
+    assert jobs["system"]["needs"] == ["integration", "image-security", "opentofu-check", "load-test"]
     assert jobs["opentofu-check"]["needs"] == "build-image"
     assert jobs["opentofu-check"]["if"] == expected_condition
     worker_step = next(
@@ -302,7 +325,7 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     )
     assert "tests/test_worker_database.py" in worker_step["run"]
     assert set(jobs["build-image"]["outputs"]) == {"source_sha", "image_id", "digest"}
-    for job in first_round:
+    for job in first_round + ["observability-check"]:
         assert "needs" not in jobs[job]
     build = next(step for step in jobs["build-image"]["steps"] if step.get("name") == "Build and identify the release candidate")
     assert "--metadata-file reports/build-metadata.json" in build["run"]

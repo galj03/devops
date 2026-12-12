@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload
 
 from pycin import CINEMAS
 from pycin.api import local_timestamp
+from pycinwa import telemetry
 from pycinwa.auth import database_engine
 from pycinwa.database import Cinema, FetchState, Movie, RefreshJob, Screening, transaction
 from pycinwa.models import models
@@ -192,6 +193,11 @@ def get_screenings(day: date, cinema_id: str | None = None) -> list[models.Event
     refresh = _refresh_snapshot(day, cinemas, enqueue=True)
     if has_request_context():
         g.catalog_refresh = refresh
+    if not refresh["entries"]:
+        freshness = "fresh"
+    else:
+        freshness = "stale" if refresh["stale"] else "pending"
+    telemetry.get().record_catalog_lookup(freshness)
     start, end = day_bounds(day)
     with transaction(database_engine()) as db:
         statement = select(Screening).options(

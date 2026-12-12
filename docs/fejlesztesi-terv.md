@@ -22,6 +22,8 @@ Ez a terv a meglévő pycinwa alkalmazás továbbfejlesztését és a projektkö
 
 **P8 implementálva, a P7-bootstrap OpenTofu-klaszteren való futtatása halasztva 2026. december 12-én:** [OpenTofu 1.12.6 a helyi kind-klaszterhez](../README.md#opentofu-local-kind-cluster-p8) a c5-galj03 labor mintájára (rögzített toolbox-konténer, helyi state, mentett terv, policy-ellenőrző wrapper). 31 offline teszt sikeres; egy eldobható klaszter valódi Docker Desktopon létrejött, a második terv „No changes”, a csere elutasítva, a védett törlés sikeres. A P7-bootstrap/Argo CD OpenTofu-klaszteren, a `pycinwa` nevű klaszter és a POSIX-hoszt nem lett kipróbálva.
 
+**P9 megfigyelhetőségi fele megvalósítva és helyi terhelés alatt ellenőrizve 2026. december 12-én:** [OpenTelemetry → Collector → Prometheus → Grafana, SLI/SLO-szabályok, strukturált naplók, 10 terhelési eset](p9-megfigyelhetoseg-es-terheles.md) a c6-galj03 labor mintájára. A 8.3 pont minden eleme teljesül; mentési ütemezés, RTO/RPO és a CI-be kötés (javaslat a P9-dokumentumban) **még nyitott**.
+
 Kiinduló források:
 
 - [Projektkövetelmények](../../kovetelmenyek.txt).

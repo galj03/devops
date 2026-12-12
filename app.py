@@ -13,7 +13,9 @@ from pycinwa.database import create_database_engine
 from pycinwa.error.route import error
 from pycinwa.main.route import main
 from pycinwa.movies.route import movies
+from pycinwa import telemetry
 from pycinwa.health import health, version_header
+from pycinwa.logs import configure_logging, register_request_hooks
 from pycinwa.watchlist.route import watchlist
 
 
@@ -33,6 +35,14 @@ def create_user(username: str, password: str) -> None:
         current_app.logger.error("Account creation failed (%s).", type(exc).__name__)
         raise click.ClickException("Database operation failed.") from exc
     click.echo("Account created.")
+
+
+def instrument(app: Flask) -> None:
+    """JSON logs (outside tests), OpenTelemetry metrics and the request-ID/metric hooks."""
+    if not app.testing:
+        configure_logging("pycinwa-web")
+    telemetry.configure_from_env("pycinwa-web")
+    register_request_hooks(app, telemetry.get)
 
 
 def create_app(config: dict | None = None) -> Flask:
@@ -61,6 +71,7 @@ def create_app(config: dict | None = None) -> Flask:
     if not isinstance(key, str) or len(key) < 32:
         raise ValueError("SECRET_KEY must be a stable environment secret of at least 32 characters.")
     app.extensions["database"] = create_database_engine(app.config["DATABASE_URL"])
+    instrument(app)
     for blueprint in (health, auth, main, error, watchlist, movies):
         app.register_blueprint(blueprint)
     initialize_auth(app)
@@ -93,6 +104,7 @@ def create_app(config: dict | None = None) -> Flask:
     @app.errorhandler(SQLAlchemyError)
     def database_error(exc):
         app.logger.error("Database request failed (%s).", type(exc).__name__)
+        telemetry.get().record_database_error("request")
         return render_template(
             "error.html", error_name="Database unavailable",
             error_description="The database operation failed. Your saved list has not been replaced.",
