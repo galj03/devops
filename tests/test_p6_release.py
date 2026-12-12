@@ -293,7 +293,9 @@ def test_workflow_runs_container_checks_on_pr_and_gates_manual_runs_and_publicat
     assert "needs" not in jobs["worker-unit"]
     assert jobs["image-security"]["needs"] == "build-image"
     assert jobs["integration"]["needs"] == "build-image"
-    assert jobs["system"]["needs"] == ["integration", "image-security"]
+    assert jobs["system"]["needs"] == ["integration", "image-security", "opentofu-check"]
+    assert jobs["opentofu-check"]["needs"] == "build-image"
+    assert jobs["opentofu-check"]["if"] == expected_condition
     worker_step = next(
         step for step in jobs["integration"]["steps"]
         if step.get("name") == "Worker queue, retries and lease recovery"

@@ -128,7 +128,7 @@ A megmaradt warningok a régi Flask-Session fájlrendszeres backendjéhez és az
 
 Az ellenőrző kizárólag `pycinwa-p2-...` kezdetű, dedikált tesztprojektben használható. A saját projekt volume-ját normál használatkor megőrzi; ne futtasd a fejlesztői Compose-projekt nevén.
 
-A megőrzött volume sem mentés, sem hostvesztés elleni védelem; a mentési/helyreállítási gyakorlat P8 feladata.
+A megőrzött volume sem mentés, sem hostvesztés elleni védelem; a mentési/helyreállítási gyakorlat P9 feladata.
 
 ## 7. Új hozzájárulás és AI-ellenőrzés
 
