@@ -25,6 +25,8 @@ P6 implements **manual, default-branch-only GHCR publication**, pinned Trivy dep
 
 P7 implements **isolated kind/Kubernetes staging and production**, retained PostgreSQL PVCs, scoped Argo CD auto-sync/self-heal, ordered migration/version-check hooks, and offline promotion/compatible rollback of the exact published P6 digest. Publication remains manual; production promotion requires separate confirmation and the exact staging release. Initial overlays intentionally contain no fabricated application release. **42 new offline P7 tests passed; the combined P6/P7 run passed 95 tests with 96.43% P7 release-tool statement coverage**, including actual local Kustomize rendering. No Docker command, container, cluster, server or remote CI was run. Real cluster/GitOps/rollback acceptance remains deferred. See [P7 architecture, secrets, reproduction and rollback runbook (Hungarian)](docs/p7-gitops-es-kornyezetek.md).
 
+P8 adds **OpenTofu 1.12.6 for the local kind cluster only** (see [OpenTofu: local kind cluster](#opentofu-local-kind-cluster-p8)). It runs in a pinned toolbox container, keeps its state locally and refuses every plan that is not a plain create or no-op. Namespaces, Argo CD, secrets and releases stay in the P7 flow. **31 offline tests pass.** A disposable cluster was really created, planned again without changes, and destroyed with Docker Desktop; the P7 bootstrap/Argo CD on an OpenTofu-created cluster was **not** run.
+
 ## Initialization
 
 The repository can be cloned via the following command:
@@ -137,6 +139,58 @@ PostgreSQL 19 Alpine has no published host port, uses an internal network and st
 The `.\scripts\Test-P2Compose.ps1` verification passed on 2026-12-10 in a dedicated project using PostgreSQL 19 Alpine: **298 passed, 9 skipped**, with migration drift, reconnection, restart and container-replacement persistence checks passing. The Alpine runtime also became healthy against that database and returned HTTP 200 from `/health/ready`. The checker itself finishes with `down` **without deleting the volume**; the disposable test volume was removed after verification. Changing the Compose project name selects a different volume; deleting the development volume loses the data.
 
 The separate [P5 test stack](compose.p5.yaml) uses generated test secrets, randomly named projects/volumes, ephemeral loopback ports and an internal-only controlled API substitute. Its teardown deletes **only its own test volumes**, never the development volume. See [P5 instructions](docs/p5-tesztek-es-ci.md) before enabling it.
+
+## OpenTofu: local kind cluster (P8)
+
+[infra/opentofu](infra/opentofu) declares the single local kind cluster that P7 needs (`pycinwa`, one control-plane node, the digest-pinned `kindest/node:v1.35.8`). It replaces `kind create cluster` in [scripts/Initialize-P7Cluster.ps1](scripts/Initialize-P7Cluster.ps1) only when `-UseOpenTofu` is given; the script-based path and [deploy/kind.yaml](deploy/kind.yaml) remain the fallback. OpenTofu does **not** manage the P7 bootstrap manifests, Argo CD, secrets or applications.
+
+**Prerequisites:** Docker Desktop/Engine with Linux containers, Python 3.12 (the wrapper uses only the standard library, so `.venv` is enough), internet for the first run, and about 2 GB of free disk for the node image. No `tofu` or `kind` installation is needed on the host. Verified on Windows with Docker Desktop; Linux/macOS is expected to work but was not run.
+
+All commands run from the repository root through the wrapper, which executes the checksum-verified OpenTofu 1.12.6 inside the locally built `pycinwa-opentofu:1.12.6` image (base image pinned by digest):
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+& $py -m scripts.p8_opentofu build      # (re)build the toolbox image; also built on first use
+& $py -m scripts.p8_opentofu check      # fmt -check, locked init, validate; no cluster, no Docker socket
+& $py -m scripts.p8_opentofu plan       # saved plan + policy check; read-only
+Get-Content .\.local\opentofu\plan.txt  # review: addresses, actions, image, name
+& $py -m scripts.p8_opentofu apply --allow-cluster-operations
+```
+
+Use the cluster from the host without touching your own kubeconfig:
+
+```powershell
+$env:KUBECONFIG = (Resolve-Path .\.local\opentofu\kubeconfig)   # this PowerShell session only
+kubectl --context kind-pycinwa get nodes
+.\scripts\Initialize-P7Cluster.ps1 -AllowClusterOperations -UseOpenTofu   # continue with the P7 bootstrap
+```
+
+Keep `KUBECONFIG` set for the later P7 `kubectl` steps (`Set-P7Secrets.ps1`, `Test-P7Deployment.ps1`, the runbook); they all use the `kind-pycinwa` context. For a throwaway rehearsal use another name, which never collides with `pycinwa`; its context is `kind-<name>`:
+
+```powershell
+& $py -m scripts.p8_opentofu plan --cluster-name pycinwa-iac-test
+& $py -m scripts.p8_opentofu apply --allow-cluster-operations
+& $py -m scripts.p8_opentofu destroy --cluster-name pycinwa-iac-test --allow-cluster-operations --confirm-destroy pycinwa-iac-test
+```
+
+**What the wrapper enforces** ([scripts/p8_opentofu.py](scripts/p8_opentofu.py), policy in [infra/opentofu/policy.json](infra/opentofu/policy.json)):
+
+- `plan` saves a binary plan and accepts it only if the sole address is `kind_cluster.pycinwa`, its action is `create` or `no-op`, and the name, pinned node image, `wait_for_ready` and the single control-plane node match the policy. Replacement (`delete`+`create`), update, extra resources and real drift are rejected and leave no applicable plan.
+- `apply` requires `--allow-cluster-operations`, the unchanged sources and the unchanged saved plan; it re-reads the binary plan instead of trusting editable JSON, and consumes the plan afterwards. After a change, run `plan` again.
+- `destroy` requires `--allow-cluster-operations` and `--confirm-destroy <name>`. **It deletes the node container and with it every PostgreSQL PVC; this is not a backup-protected operation.** Take a database backup first.
+- Only `plan`, `apply` and `destroy` receive the Docker socket (equivalent to root on the Docker host); `check`, `build` and `lock` do not. The same `check` runs in CI as the `opentofu-check` job (not yet run remotely).
+- The provider's refresh turns `null` into empty values in `kind_config`; this is not treated as drift. A real change such as a missing cluster is.
+
+**Limits you must know:**
+
+- Every `kind_cluster` argument forces replacement, so changing the node image or name later means destroying and recreating the cluster and its data. The provider has **no import**: a cluster created by `Initialize-P7Cluster.ps1` without `-UseOpenTofu` cannot be adopted. Delete it (after a backup) and recreate it through OpenTofu, or keep using the script path.
+- The state is local and single-user. There is no remote backend or state locking, so do not run two commands at once.
+- **Secrets:** `.local/opentofu/` (state, backup, `cluster.tfplan`, `kubeconfig`) contains the cluster's client key and is git-ignored. Never commit, upload or paste it. The wrapper stores only `plan.txt` and a secret-free `plan-summary.json`; the raw plan JSON is not written because it embeds the key.
+- OpenTofu skipped signature validation for `tehcyx/kind` 0.13.0 (the registry holds no GPG key for it). Integrity relies on the committed [lock file](infra/opentofu/.terraform.lock.hcl) (`linux_amd64`, `linux_arm64`; the toolbox always runs Linux). The provider embeds kind v0.33.0, the same version P7 requires.
+- To change a version, edit `versions.tf`, `variables.tf` and `policy.json` together, run `python -m scripts.p8_opentofu lock`, review the lock diff and commit it separately. A test fails if these pins disagree with each other or with `deploy/kind.yaml`.
+- If `apply` is interrupted, run `plan` again, or remove the half-created `<name>-control-plane` container with `destroy` or `docker rm -f` and retry. Never delete `.local/opentofu` while a cluster it manages exists; you would lose the ability to destroy it through OpenTofu.
+
+**Verification status (2026-12-12):** the pure logic is covered by 31 offline tests (`pytest tests/test_p8_opentofu.py`). With Docker Desktop, the toolbox build (checksum verified), `lock`, `check`, `plan`, `apply` of a disposable `pycinwa-iac-test` cluster (1 node, v1.35.8, amd64, image digest as pinned, ready after about 1.5 minutes), a second plan with **No changes**, a rejected replacement plan, the destroy confirmation guards and the confirmed `destroy` were run for real. The user's own kubeconfig was not touched. **Not verified:** the P7 bootstrap, Argo CD and the application on an OpenTofu-created cluster, the `pycinwa`-named cluster itself, and POSIX hosts.
 
 ## Available web pages and features
 

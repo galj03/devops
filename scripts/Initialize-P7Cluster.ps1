@@ -1,4 +1,4 @@
-param([switch]$AllowClusterOperations)
+param([switch]$AllowClusterOperations, [switch]$UseOpenTofu)
 $ErrorActionPreference = "Stop"
 if (-not $AllowClusterOperations) {
     throw "Cluster creation is disabled. Pass -AllowClusterOperations only after heavy execution is permitted."
@@ -9,12 +9,26 @@ function Invoke-Checked {
     & $Program @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE." }
 }
-$version = & kind version
-if ($LASTEXITCODE -ne 0 -or $version -notmatch '^kind v0\.33\.0 ') { throw "Install kind v0.33.0 first." }
-$clusters = & kind get clusters
-if ($LASTEXITCODE -ne 0) { throw "Cannot list kind clusters." }
-if ($clusters -notcontains "pycinwa") {
-    Invoke-Checked kind @("create", "cluster", "--config", "$root\deploy\kind.yaml", "--wait", "180s")
+if ($UseOpenTofu) {
+    # The cluster was created by scripts.p8_opentofu; only its generated kubeconfig is used.
+    $kubeconfig = Join-Path $root ".local\opentofu\kubeconfig"
+    if (-not (Test-Path -LiteralPath $kubeconfig)) {
+        throw "Create the cluster first: python -m scripts.p8_opentofu plan, then apply --allow-cluster-operations."
+    }
+    $env:KUBECONFIG = $kubeconfig
+    $ErrorActionPreference = "Continue"
+    & kubectl --context kind-pycinwa cluster-info *> $null
+    $reachable = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = "Stop"
+    if (-not $reachable) { throw "Context kind-pycinwa is not reachable through the OpenTofu kubeconfig (a --cluster-name test cluster has a different context)." }
+} else {
+    $version = & kind version
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^kind v0\.33\.0 ') { throw "Install kind v0.33.0 first." }
+    $clusters = & kind get clusters
+    if ($LASTEXITCODE -ne 0) { throw "Cannot list kind clusters." }
+    if ($clusters -notcontains "pycinwa") {
+        Invoke-Checked kind @("create", "cluster", "--config", "$root\deploy\kind.yaml", "--wait", "180s")
+    }
 }
 Invoke-Checked kubectl @("--context", "kind-pycinwa", "wait", "--for=condition=Ready", "nodes", "--all", "--timeout=180s")
 $nodes = & kubectl --context kind-pycinwa get nodes -o json

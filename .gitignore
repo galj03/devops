@@ -149,6 +149,12 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
+# OpenTofu: local state, saved plans, kubeconfig and provider cache (the lock file is committed)
+.local/
+**/.terraform/
+*.tfstate*
+*.tfplan
+
 # pytype static type analyzer
 .pytype/
 

@@ -299,7 +299,7 @@ Ez verzióbizonyíték, nem watchlist-/ICS-tartalmi teszt.
 Megerősített hiba esetén a hibás Git-digestet ezzel az eljárással javítsd.
 Sikertelen bootstrap/szinkron után a hibát a Job/Pod eseményeiből, Argo állapotból
 és titokmentes naplókból vizsgáld; ne töröld a PVC-t és ne kapcsold ki a kapukat.
-Adatbázis vagy klaszter elvesztésekor mentésből helyreállítás kell (P8).
+Adatbázis vagy klaszter elvesztésekor mentésből helyreállítás kell (P9).
 
 ### Tárolómegőrzés és lebontás
 
@@ -352,7 +352,7 @@ viselkedése; registry/repository titkokkal pull/szinkron; a hullámok és migr�
 tranzakció valós működése; Git-változásból automatikus kiadás; valódi A/B rollback
 azonos saját listával/ICS-sel; konténercsere utáni megőrzés. A korábbi P5 S6
 Compose-próbája nem helyettesíti a P7 történeti Kubernetes-kiadási bizonyítékot.
-P8/P9 továbbra is további munka.
+P8 (OpenTofu), P9 (megfigyelhetőség és helyreállítás) és P10 (véglegesítés) továbbra is további munka.
 
 AI-javaslat szakmai ellenőrzése: a migráció nem PreSync hook lett, mert az első
 telepítéskor még nincs adatbázis; Sync-hullámban a PostgreSQL Healthy állapota után
