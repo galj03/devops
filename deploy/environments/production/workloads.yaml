@@ -20,7 +20,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: migrate
-        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        image: ghcr.io/galj03/devops@sha256:7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -108,7 +108,7 @@ spec:
       labels:
         app: pycinwa
       annotations:
-        pycinwa/source-commit: 807f963ad5115b7306f59c3e1413874823aac8e2
+        pycinwa/source-commit: 76a1a729992be917e143b59ea5475bc9cc6d69fc
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -119,7 +119,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: app
-        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        image: ghcr.io/galj03/devops@sha256:7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -190,7 +190,7 @@ spec:
       labels:
         app: pycinwa-worker
       annotations:
-        pycinwa/source-commit: 807f963ad5115b7306f59c3e1413874823aac8e2
+        pycinwa/source-commit: 76a1a729992be917e143b59ea5475bc9cc6d69fc
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -201,7 +201,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: worker
-        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        image: ghcr.io/galj03/devops@sha256:7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -257,7 +257,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: verify
-        image: ghcr.io/galj03/devops@sha256:a432113f37e4c126b3d8e59e74c46910ecb999c1aeee474be8d1bbf80a4b6a08
+        image: ghcr.io/galj03/devops@sha256:7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86
         imagePullPolicy: IfNotPresent
         securityContext:
           allowPrivilegeEscalation: false
@@ -285,7 +285,7 @@ spec:
           \ from desired release\")\n"
         env:
         - name: EXPECTED_COMMIT
-          value: 807f963ad5115b7306f59c3e1413874823aac8e2
+          value: 76a1a729992be917e143b59ea5475bc9cc6d69fc
       volumes:
       - name: tmp
         emptyDir:

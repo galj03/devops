@@ -1,6 +1,5 @@
 {
-  "previous": null,
-  "release": {
+  "previous": {
     "acceptance": {
       "integration": 8,
       "system": 7,
@@ -30,6 +29,48 @@
       "ignore_unfixed": false
     },
     "run_url": "https://github.com/galj03/devops/actions/runs/48885736392",
+    "scanner_version": "0.76.2",
+    "schema": {
+      "migrations_sha256": {
+        "0001_initial_schema.py": "62f73d34992b284b080c082354a94db097d9a78a07107daf83f788902ea0d478",
+        "0002_auth_rate_limits.py": "ae6515674d2d36809ea2f719fa6441bf89c6eacd922e6ed03ab274e5f8e46c66",
+        "0003_refresh_jobs.py": "fdd3e89e78592134d73c4fe93221b8b8ee1a321751e991af2454ddd17aad4b7a"
+      },
+      "revision": "0003"
+    },
+    "schema_version": 1,
+    "status": "published"
+  },
+  "release": {
+    "acceptance": {
+      "integration": 8,
+      "system": 7,
+      "unit": 9
+    },
+    "commit": "76a1a729992be917e143b59ea5475bc9cc6d69fc",
+    "evidence_sha256": {
+      "image-inspect.json": "21d4c430ea4d02bf806561d67d051e44b7a8f7c74fb447dfa698e2f7f22aca47",
+      "image-vulnerabilities.json": "07fa7b95412925b9af4671bac62c43da048ade783abac91e20442275d813e3c9",
+      "integration/integration.xml": "06bb8c697eb7227ddc7ded1a70353e274d9dbc9d1f476d16e00f0db435a9629f",
+      "offline/unit.xml": "ba41afee90c942d573e97adc165b014a40aedda792ea99e7190407869f4b1743",
+      "published-digests.json": "4f203c9535659729b4265b68a55ca2784ea664efeb908505bc112556423943cf",
+      "registry-manifest.json": "7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86",
+      "sbom.cdx.json": "2049fcb7366b83068a57b9fdfe0b0af97481340cb4a86e5a2ac3618c8b036683",
+      "source/source-secrets.json": "6594a6c538568437c2aaf93dd61c5d469002f3d9ea98387c069ad30eb77ea35e",
+      "source/source-vulnerabilities.json": "b83aeb989290fc433daa9c93a50e87fed7130c55b6b7e331a65d5dc478fab628",
+      "system.xml": "1ec87c0ef2a978c4b649571ade13c9c070ea291521191b57b27f2ac980cb6ead"
+    },
+    "image_id": "sha256:3cabc559f3735d5b4a268be094fbf3c7f6d5b47bb55e17bb280b759c251f26f1",
+    "image_reference": "ghcr.io/galj03/devops@sha256:7fd209950198641d0772545e75401211c2e66df16e2ce19804192943c71d7f86",
+    "policy": {
+      "blocking_severities": [
+        "CRITICAL",
+        "HIGH"
+      ],
+      "exceptions": [],
+      "ignore_unfixed": false
+    },
+    "run_url": "https://github.com/galj03/devops/actions/runs/48972467984",
     "scanner_version": "0.76.2",
     "schema": {
       "migrations_sha256": {
