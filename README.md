@@ -27,6 +27,8 @@ P7 implements **isolated kind/Kubernetes staging and production**, retained Post
 
 P8 adds **OpenTofu 1.12.6 for the local kind cluster only** (see [OpenTofu: local kind cluster](#opentofu-local-kind-cluster-p8)). It runs in a pinned toolbox container, keeps its state locally and refuses every plan that is not a plain create or no-op. Namespaces, Argo CD, secrets and releases stay in the P7 flow. **31 offline tests pass.** A disposable cluster was really created, planned again without changes, and destroyed with Docker Desktop; the P7 bootstrap/Argo CD on an OpenTofu-created cluster was **not** run.
 
+P9 (observability half) adds OpenTelemetry metrics, a Collector → Prometheus → Grafana stack, JSON logs with request IDs, SLI/SLO rules and a **10-case load test** (see [Observability and load tests](#observability-and-load-tests-p9)). In the recorded 2026-12-12 run all ten cases passed: both SLIs held at 24 virtual users (about 190 SLI requests/s) and during a controlled Cinema City outage, and a database outage raised an alert without losing saved watchlists. The CI jobs `observability-check` and `load-test` are wired in (the load summary is part of the release evidence manifest and gates publication) but have not run remotely; backup/RTO/RPO work remains open. See [the P9 document (Hungarian)](docs/p9-megfigyelhetoseg-es-terheles.md).
+
 ## Initialization
 
 The repository can be cloned via the following command:
@@ -191,6 +193,18 @@ Keep `KUBECONFIG` set for the later P7 `kubectl` steps (`Set-P7Secrets.ps1`, `Te
 - If `apply` is interrupted, run `plan` again, or remove the half-created `<name>-control-plane` container with `destroy` or `docker rm -f` and retry. Never delete `.local/opentofu` while a cluster it manages exists; you would lose the ability to destroy it through OpenTofu.
 
 **Verification status (2026-12-12):** the pure logic is covered by 31 offline tests (`pytest tests/test_p8_opentofu.py`). With Docker Desktop, the toolbox build (checksum verified), `lock`, `check`, `plan`, `apply` of a disposable `pycinwa-iac-test` cluster (1 node, v1.35.8, amd64, image digest as pinned, ready after about 1.5 minutes), a second plan with **No changes**, a rejected replacement plan, the destroy confirmation guards and the confirmed `destroy` were run for real. The user's own kubeconfig was not touched. **Not verified:** the P7 bootstrap, Argo CD and the application on an OpenTofu-created cluster, the `pycinwa`-named cluster itself, and POSIX hosts.
+
+## Observability and load tests (P9)
+
+The web and worker processes push OpenTelemetry metrics (OTLP/HTTP) to an OpenTelemetry Collector; Prometheus scrapes the collector, evaluates the SLI recording rules and alerts, and Grafana shows a provisioned dashboard. The layout follows the c6 lab: [observability/](observability) (collector, Prometheus, rules, promtool tests, Grafana provisioning), [policy/slo.json](policy/slo.json) (the single source of SLI/SLO and load-profile values), [compose.observability.yaml](compose.observability.yaml) (overlay for `compose.yaml` and `compose.p5.yaml`) and [scripts/p9_observability.py](scripts/p9_observability.py). Applications publish no metrics port; the collector's OTLP receiver stays on an internal network, and only Prometheus and Grafana are published on `127.0.0.1`.
+
+```powershell
+# Needs GRAFANA_ADMIN_PASSWORD in .env (new .env files get it from scripts\Initialize-LocalEnvironment.ps1; add a generated value to an older one).
+docker compose -f compose.yaml -f compose.observability.yaml up -d --build --wait
+# Prometheus http://127.0.0.1:9090, Grafana http://127.0.0.1:3000 (user admin) -> dashboard "Pycinwa overview"
+```
+
+Static checks (no service is started; promtool and the collector run in the pinned images without network): `python -m scripts.p9_observability check`. Load/SLO test (disposable random-named Compose project with the controlled Cinema City substitute, about 6-7 minutes, needs Docker and internet for the first image pull): `$env:P9_RUN_LOAD = "1"; python -m pytest tests/load -q` (or `tox -e load`); evidence goes to `reports/load/`. Without `P9_RUN_LOAD=1` the ten load cases are skipped. See [P9 plan mapping, SLI definitions, results and CI proposal (Hungarian)](docs/p9-megfigyelhetoseg-es-terheles.md).
 
 ## Available web pages and features
 

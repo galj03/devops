@@ -1,0 +1,47 @@
+# Receives OTLP metrics pushed by the web and worker processes and exposes them
+# in Prometheus format. Prometheus scrapes this endpoint; applications never
+# publish a metrics port of their own, so Gunicorn workers need no shared state.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 128
+    spike_limit_mib: 32
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    without_scope_info: true
+    # A restarted Gunicorn worker gets a new service.instance.id; its old series expire.
+    metric_expiration: 1m
+    # service.name and service.instance.id already become the job and instance labels.
+    resource_constant_labels:
+      included:
+        - service.version
+        - deployment.environment.name
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [prometheus]

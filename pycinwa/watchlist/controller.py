@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import joinedload
 from werkzeug.exceptions import NotFound, UnprocessableEntity
 
+from pycinwa import telemetry
 from pycinwa.auth import database_engine
 from pycinwa.database import Screening, WatchlistItem, transaction
 from pycinwa.database.catalog import as_event
@@ -51,6 +52,18 @@ class WatchlistController:
             db.execute(delete(WatchlistItem).where(WatchlistItem.user_id == self.user_id))
 
     def export(self):
+        outcome = "error"
+        try:
+            response = self._export()
+            outcome = "success"
+            return response
+        except UnprocessableEntity:
+            outcome = "rejected"
+            raise
+        finally:
+            telemetry.get().record_export(outcome)
+
+    def _export(self):
         cal = Calendar()
         cal.add("prodid", "-//Movies to watch//pycinwa//")
         cal.add("version", "2.0")

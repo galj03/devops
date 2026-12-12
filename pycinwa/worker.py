@@ -15,8 +15,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from pycin import CINEMAS, fetch_events
 from pycin.api import UpstreamError
+from pycinwa import telemetry
 from pycinwa.database import RefreshJob, create_database_engine, transaction
 from pycinwa.database.catalog import store_events
+from pycinwa.logs import configure_logging
 
 MAX_ATTEMPTS = 5
 LEASE_DURATION = timedelta(seconds=60)
@@ -106,11 +108,27 @@ def _finish_failure(engine: Engine, job: ClaimedRefreshJob, error: Exception) ->
         if result.rowcount != 1:
             logger.warning("Refresh job lease lost while recording failure: job_id=%d.", job.id)
             return
+    telemetry.get().record_refresh_job("failed" if terminal else "retry")
+    if isinstance(error, SQLAlchemyError):
+        telemetry.get().record_database_error("worker")
     logger.warning(
         "Cinema refresh failed: job_id=%d cinema=%s day=%s attempt=%d terminal=%s error=%s.",
         job.id, job.cinema_id, job.local_date, job.attempts, terminal,
         type(error).__name__,
     )
+
+
+def _fetch_timed(job: ClaimedRefreshJob, cinema) -> list:
+    started = time.perf_counter()
+    try:
+        events = list(fetch_events(
+            [datetime.combine(job.local_date, datetime_time.min)], [cinema],
+        ).select())
+    except (UpstreamError, ValueError):
+        telemetry.get().record_external_fetch("error", time.perf_counter() - started)
+        raise
+    telemetry.get().record_external_fetch("success", time.perf_counter() - started)
+    return events
 
 
 def process_one_job(engine: Engine) -> bool:
@@ -125,14 +143,13 @@ def process_one_job(engine: Engine) -> bool:
         )
         if cinema is None and job.cinema_id is not None:
             raise ValueError("Refresh job references an unknown cinema.")
-        events = list(fetch_events(
-            [datetime.combine(job.local_date, datetime_time.min)], [cinema],
-        ).select())
+        events = _fetch_timed(job, cinema)
         store_events(cinema, job.local_date, events, engine=engine)
     except (UpstreamError, SQLAlchemyError, ValueError) as exc:
         _finish_failure(engine, job, exc)
         return True
     _finish_success(engine, job)
+    telemetry.get().record_refresh_job("succeeded")
     logger.info(
         "Cinema refresh completed: job_id=%d cinema=%s day=%s.",
         job.id, job.cinema_id, job.local_date,
@@ -159,6 +176,7 @@ def main() -> None:
     if not math.isfinite(poll_interval) or poll_interval <= 0:
         raise ValueError("WORKER_POLL_INTERVAL must be finite and positive.")
     engine = create_database_engine()
+    telemetry.configure_from_env("pycinwa-worker")
     try:
         if args.once:
             process_one_job(engine)
@@ -166,11 +184,9 @@ def main() -> None:
             run_worker(engine, poll_interval)
     finally:
         engine.dispose()
+        telemetry.shutdown()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=os.environ.get("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    configure_logging("pycinwa-worker")
     main()
