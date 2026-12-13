@@ -187,9 +187,9 @@ tests:
     input_series:
       - series: 'up{job="pycinwa-metrics",instance="otel-collector:8889"}'
         values: '1x20'
-      - series: 'target_info{job="pycinwa-web",instance="web-1"}'
+      - series: 'pycinwa_database_errors_total{job="pycinwa-web",instance="web-1",source="request"}'
         values: '1x20'
-      - series: 'target_info{job="pycinwa-worker",instance="worker-1"}'
+      - series: 'pycinwa_database_errors_total{job="pycinwa-worker",instance="worker-1",source="worker"}'
         values: '1x20'
     alert_rule_test:
       - {eval_time: 100s, alertname: TelemetryMissing, exp_alerts: []}
