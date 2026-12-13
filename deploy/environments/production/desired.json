@@ -1,0 +1,49 @@
+{
+  "previous": null,
+  "release": {
+    "acceptance": {
+      "integration": 8,
+      "load": 10,
+      "system": 7,
+      "unit": 9
+    },
+    "commit": "282ef98f6198efb961e3ca3965242b713301a547",
+    "evidence_sha256": {
+      "image-inspect.json": "42d6bcc49170383acd0b001f5c2a9d31e1fe20e19b4056daef3b59df715dd878",
+      "image-vulnerabilities.json": "ecb76ac8570996cfad4334aad225843a29373bf89e241f7a6aa1c17165b137e2",
+      "integration/integration.xml": "302e932d7a6006b8bd4b6345d043031d945803fee6361b594b49996ff674a475",
+      "load/load.xml": "255ee9c34f006a27a445ec65a46b8b477bede6aaa41044bb8a66b0bee28f3bf6",
+      "load/summary.json": "b7e1bf95cec4cf651982940e15ed1d461fe23f36871aec1af65aa8f63b7e659b",
+      "offline/unit.xml": "dd58eabf6c095437161159cec40fe12c56ed73f66271e27dc17d8dcf2d897ae7",
+      "published-digests.json": "abda90e76ea055652038e86e31183390c323d20f31c2d5c5aae8db99236c1588",
+      "registry-manifest.json": "76896356653134fa81a5853e39583fe95bd79a6b8c4d6053c025f4798360328f",
+      "sbom.cdx.json": "1b04067a5dcb27d3b1896dab4364a622c4f12f37e35088dcab394bb58b713ade",
+      "source/source-secrets.json": "6594a6c538568437c2aaf93dd61c5d469002f3d9ea98387c069ad30eb77ea35e",
+      "source/source-vulnerabilities.json": "bcda301b0576610c1115b63e70e194a7f1de52a279652692415eee21ef0f88e2",
+      "system.xml": "2b9f641f0c25060a50ac49892a838e742c99f7f9bcad3077386b778f2cdb1a3a"
+    },
+    "image_id": "sha256:38e608de33ba42d7e7c929f9bd915e2c2813d4738545a6be99e0c73c86b131e0",
+    "image_reference": "ghcr.io/galj03/devops@sha256:76896356653134fa81a5853e39583fe95bd79a6b8c4d6053c025f4798360328f",
+    "policy": {
+      "blocking_severities": [
+        "CRITICAL",
+        "HIGH"
+      ],
+      "exceptions": [],
+      "ignore_unfixed": false
+    },
+    "run_url": "https://github.com/galj03/devops/actions/runs/49137568215",
+    "scanner_version": "0.76.2",
+    "schema": {
+      "migrations_sha256": {
+        "0001_initial_schema.py": "62f73d34992b284b080c082354a94db097d9a78a07107daf83f788902ea0d478",
+        "0002_auth_rate_limits.py": "ae6515674d2d36809ea2f719fa6441bf89c6eacd922e6ed03ab274e5f8e46c66",
+        "0003_refresh_jobs.py": "fdd3e89e78592134d73c4fe93221b8b8ee1a321751e991af2454ddd17aad4b7a"
+      },
+      "revision": "0003"
+    },
+    "schema_version": 1,
+    "status": "published"
+  },
+  "schema_version": 1
+}
