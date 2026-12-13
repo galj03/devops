@@ -68,9 +68,9 @@ groups:
         for: 10s
         labels: {severity: warning}
         annotations: {summary: "ICS exports end in unexpected errors."}
-      # An absent source is not a healthy source: this fires when scraping, the collector or either process is silent.
+      # The zero-initialized database error counters identify each application process.
       - alert: TelemetryMissing
-        expr: absent(up{job="pycinwa-metrics"}) or (up{job="pycinwa-metrics"} == 0) or absent(target_info{job="pycinwa-web"}) or absent(target_info{job="pycinwa-worker"})
+        expr: absent(up{job="pycinwa-metrics"}) or (up{job="pycinwa-metrics"} == 0) or absent(pycinwa_database_errors_total{job="pycinwa-web"}) or absent(pycinwa_database_errors_total{job="pycinwa-worker"})
         for: 15s
         labels: {severity: critical}
         annotations: {summary: "Application metrics are not arriving; ratios and quantiles cannot be trusted."}
