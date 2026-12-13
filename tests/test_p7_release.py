@@ -26,6 +26,14 @@ def artifact(evidence):
 def gitops(tmp_path):
     root = tmp_path / "gitops"
     shutil.copytree(ROOT / "deploy", root / "deploy")
+    for environment in p7_release.ENVIRONMENTS:
+        directory = p7_release.environment_path(root, environment)
+        (directory / "kustomization.yaml").write_text(
+            yaml.safe_dump(p7_release.kustomization(environment, active=False), sort_keys=False),
+            encoding="utf-8",
+        )
+        for name in ("desired.json", "workloads.yaml"):
+            (directory / name).unlink(missing_ok=True)
     return root
 
 
